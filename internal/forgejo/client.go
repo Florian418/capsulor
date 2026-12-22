@@ -2,6 +2,7 @@
 package forgejo
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -72,20 +73,33 @@ func (c *Client) Attempts(ctx context.Context) ([]decision.Attempt, error) {
 
 // get lit une adresse de l'API, range la réponse JSON dans target et rend les en-têtes.
 func (c *Client) get(ctx context.Context, path string, target any) (http.Header, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
-	if err != nil {
-		return nil, err
-	}
-	request.Header.Set("Authorization", "token "+c.token)
-
-	response, err := c.http.Do(request)
+	response, err := c.send(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer response.Body.Close()
+	return response.Header, decode(response, http.StatusOK, target)
+}
 
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("réponse inattendue de Forgejo : %s", response.Status)
+// send envoie une requête avec le jeton. L'appelant ferme le corps de la réponse.
+func (c *Client) send(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
+	request, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
 	}
-	return response.Header, json.NewDecoder(response.Body).Decode(target)
+	request.Header.Set("Authorization", "token "+c.token)
+	request.Header.Set("Content-Type", "application/json")
+	return c.http.Do(request)
+}
+
+// decode vérifie le code de la réponse, puis range son JSON dans target.
+func decode(response *http.Response, wantStatus int, target any) error {
+	if response.StatusCode != wantStatus {
+		return unexpectedStatus(response)
+	}
+	return json.NewDecoder(response.Body).Decode(target)
+}
+
+func unexpectedStatus(response *http.Response) error {
+	return fmt.Errorf("réponse inattendue de Forgejo : %s", response.Status)
 }
