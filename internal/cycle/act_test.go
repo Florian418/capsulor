@@ -240,3 +240,42 @@ func logsOf(s *scene, prepare func(*scene)) string {
 	s.cycle.RunOnce(context.Background())
 	return output.String()
 }
+
+func TestRunOnceLogsTheEnd(t *testing.T) {
+	const finished = "job fini, capsule libre"
+	const notStarted = "capsule éteinte avant le début du job"
+	const stillRunning = "capsule éteinte, mais Forgejo voit encore le job en cours"
+
+	tests := []struct {
+		name   string
+		status decision.AttemptStatus
+		want   string
+	}{
+		{name: "job fini", status: "", want: finished},
+		{name: "job toujours en attente", status: decision.Waiting, want: notStarted},
+		{name: "job encore en cours pour Forgejo", status: decision.Running, want: stillRunning},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s := newScene(t)
+			s.cycle.RunOnce(context.Background())
+			if test.status == "" {
+				s.forge.attempts = nil
+			} else {
+				s.job(test.status)
+			}
+			output := logsOf(s, func(*scene) {})
+			for _, message := range []string{finished, notStarted, stillRunning} {
+				if strings.Contains(output, message) != (message == test.want) {
+					t.Errorf("attendu seulement %q :\n%s", test.want, output)
+				}
+			}
+			if !strings.Contains(output, "capsule=capsule-1 handle=handle-a") {
+				t.Errorf("la capsule ou le handle manque :\n%s", output)
+			}
+			if again := logsOf(s, func(s *scene) { s.forge.attempts = nil }); strings.Contains(again, "capsule-1") {
+				t.Errorf("la fin ne devrait être annoncée qu'une fois :\n%s", again)
+			}
+		})
+	}
+}

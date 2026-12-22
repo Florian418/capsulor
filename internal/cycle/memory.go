@@ -25,6 +25,13 @@ type occupancy struct {
 	finishedAt      time.Time // première observation de la fin du job ; zéro avant
 }
 
+// ending (fin) décrit une capsule qui vient de s'éteindre, avec l'état de sa tentative à ce moment.
+type ending struct {
+	capsule string
+	handle  string
+	status  decision.AttemptStatus // vide si le job est fini
+}
+
 type failure struct {
 	count int
 	last  time.Time
@@ -76,8 +83,10 @@ func (m *memory) attemptFailed(handle string, now time.Time) {
 	m.attemptFailures[handle] = failure{count: m.attemptFailures[handle].count + 1, last: now}
 }
 
-// complete ajoute à l'observation l'occupant, les durées et les échecs, et met la mémoire à jour.
-func (m *memory) complete(observation *decision.Observation, now time.Time) {
+// complete ajoute à l'observation l'occupant, les durées et les échecs, et met la mémoire à jour. Elle rend
+// les capsules qui viennent de s'éteindre.
+func (m *memory) complete(observation *decision.Observation, now time.Time) []ending {
+	var endings []ending
 	statuses := map[string]decision.AttemptStatus{}
 	for _, attempt := range observation.Attempts {
 		statuses[attempt.Handle] = attempt.Status
@@ -88,13 +97,13 @@ func (m *memory) complete(observation *decision.Observation, now time.Time) {
 		if capsule.PoweredOn {
 			m.followOccupied(capsule, observation.ForgejoOK, statuses, now)
 		} else if observation.ForgejoOK {
-			m.release(capsule.Name, statuses, now)
+			endings = append(endings, m.release(capsule.Name, statuses, now)...)
 		}
 		capsule.Failures = m.capsuleFailures[capsule.Name].since(now)
 	}
 
 	if !observation.ForgejoOK {
-		return
+		return endings
 	}
 	for handle := range m.attemptFailures {
 		if statuses[handle] == "" {
@@ -105,6 +114,7 @@ func (m *memory) complete(observation *decision.Observation, now time.Time) {
 		attempt := &observation.Attempts[i]
 		attempt.Failures = m.attemptFailures[attempt.Handle].since(now)
 	}
+	return endings
 }
 
 // followOccupied met à jour le suivi d'une capsule allumée, puis le recopie dans l'observation.
@@ -141,16 +151,18 @@ func (o *occupancy) update(status decision.AttemptStatus, now time.Time) {
 }
 
 // release oublie l'occupant d'une capsule éteinte. Si sa tentative attend encore, ce lancement a échoué,
-// quelle qu'en soit la raison.
-func (m *memory) release(capsule string, statuses map[string]decision.AttemptStatus, now time.Time) {
+// quelle qu'en soit la raison. Le résultat est vide si la capsule n'avait pas d'occupant.
+func (m *memory) release(capsule string, statuses map[string]decision.AttemptStatus, now time.Time) []ending {
 	previous := m.occupancies[capsule]
 	if previous == nil {
-		return
+		return nil
 	}
-	if !previous.recovered && statuses[previous.handle] == decision.Waiting {
+	status := statuses[previous.handle]
+	if !previous.recovered && status == decision.Waiting {
 		m.attemptFailed(previous.handle, now)
 	}
 	delete(m.occupancies, capsule)
+	return []ending{{capsule: capsule, handle: previous.handle, status: status}}
 }
 
 func (f failure) since(now time.Time) decision.Failures {

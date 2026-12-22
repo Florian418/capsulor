@@ -91,6 +91,21 @@ func (c *Cycle) RunOnce(ctx context.Context) {
 	if err != nil {
 		c.logger.Warn("observation incomplète", "error", err)
 	}
-	c.memory.complete(&observation, c.now())
+	for _, end := range c.memory.complete(&observation, c.now()) {
+		c.logEnding(end)
+	}
 	c.act(ctx, observation, decision.Decide(c.config, observation))
+}
+
+// logEnding note la fin d'une occupation. Capsulor ignore si le job a réussi : Forgejo le sait.
+func (c *Cycle) logEnding(end ending) {
+	logger := c.logger.With("capsule", end.capsule, "handle", end.handle)
+	switch end.status {
+	case decision.Waiting:
+		logger.Warn("capsule éteinte avant le début du job : il sera relancé")
+	case decision.Running:
+		logger.Warn("capsule éteinte, mais Forgejo voit encore le job en cours")
+	default:
+		logger.Info("job fini, capsule libre")
+	}
 }
