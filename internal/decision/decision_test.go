@@ -3,13 +3,14 @@ package decision
 import (
 	"slices"
 	"testing"
+	"time"
 )
 
-func TestDecide(t *testing.T) {
+func TestDecideLaunches(t *testing.T) {
 	config := Config{Labels: []string{"docker", "arm"}}
 
 	free := Capsule{Name: "capsule-1", PoweredOn: false}
-	busy := Capsule{Name: "capsule-1", PoweredOn: true}
+	busy := Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-running"}
 	otherFree := Capsule{Name: "capsule-2", PoweredOn: false}
 	holdingOldest := Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-oldest"}
 	preparingOldest := Capsule{Name: "capsule-1", PoweredOn: false, Handle: "handle-oldest"}
@@ -148,10 +149,91 @@ func TestDecide(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := Decide(config, test.observation)
+			got := Decide(config, test.observation).Launches
 			if !slices.Equal(got, test.want) {
 				t.Errorf("obtenu %v, attendu %v", got, test.want)
 			}
 		})
+	}
+}
+
+func TestDecideStops(t *testing.T) {
+	config := Config{
+		Labels:         []string{"docker"},
+		MaxWait:        10 * time.Minute,
+		MaxJobDuration: 2 * time.Hour,
+	}
+	attempts := []Attempt{
+		{ID: 1, Handle: "handle-waiting", Status: Waiting, Labels: []string{"docker"}},
+		{ID: 2, Handle: "handle-running", Status: Running, Labels: []string{"docker"}},
+	}
+
+	tests := []struct {
+		name    string
+		capsule Capsule
+		want    []Stop
+	}{
+		{
+			name:    "capsule éteinte : rien à arrêter",
+			capsule: Capsule{Name: "capsule-1"},
+			want:    nil,
+		},
+		{
+			name:    "capsule allumée sans occupant : l'arrêter (R6)",
+			capsule: Capsule{Name: "capsule-1", PoweredOn: true, Uptime: time.Second},
+			want:    []Stop{{Capsule: "capsule-1", Reason: NoOccupant}},
+		},
+		{
+			name:    "capsule éteinte en préparation : ne pas l'arrêter",
+			capsule: Capsule{Name: "capsule-1", Handle: "handle-waiting"},
+			want:    nil,
+		},
+		{
+			name:    "job en attente depuis moins de 10 minutes : patienter",
+			capsule: Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-waiting", Uptime: 11 * time.Minute, SinceDeposit: 10*time.Minute - time.Second},
+			want:    nil,
+		},
+		{
+			name:    "job en attente depuis 10 minutes : l'arrêter (P3)",
+			capsule: Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-waiting", Uptime: 11 * time.Minute, SinceDeposit: 10 * time.Minute},
+			want:    []Stop{{Capsule: "capsule-1", Reason: NeverStarted}},
+		},
+		{
+			name:    "job en cours depuis plus de 10 minutes : le laisser travailler",
+			capsule: Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-running", Uptime: 2*time.Hour - time.Second, SinceDeposit: 2*time.Hour - 15*time.Second},
+			want:    nil,
+		},
+		{
+			name:    "capsule allumée depuis 2 heures : l'arrêter (P4)",
+			capsule: Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-running", Uptime: 2 * time.Hour, SinceDeposit: 2*time.Hour - 14*time.Second},
+			want:    []Stop{{Capsule: "capsule-1", Reason: TooLong}},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			observation := Observation{Attempts: attempts, Capsules: []Capsule{test.capsule}}
+			got := Decide(config, observation).Stops
+			if !slices.Equal(got, test.want) {
+				t.Errorf("obtenu %v, attendu %v", got, test.want)
+			}
+		})
+	}
+}
+
+func TestDecideStopsEachCapsule(t *testing.T) {
+	observation := Observation{Capsules: []Capsule{
+		{Name: "capsule-1"},
+		{Name: "capsule-2", PoweredOn: true},
+		{Name: "capsule-3", PoweredOn: true},
+	}}
+	want := []Stop{
+		{Capsule: "capsule-2", Reason: NoOccupant},
+		{Capsule: "capsule-3", Reason: NoOccupant},
+	}
+
+	got := Decide(Config{}, observation).Stops
+	if !slices.Equal(got, want) {
+		t.Errorf("obtenu %v, attendu %v", got, want)
 	}
 }

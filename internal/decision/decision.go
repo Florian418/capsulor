@@ -4,6 +4,7 @@ package decision
 import (
 	"cmp"
 	"slices"
+	"time"
 )
 
 // AttemptStatus reprend les valeurs du champ `status` de l'API de Forgejo.
@@ -14,9 +15,11 @@ const (
 	Running AttemptStatus = "running"
 )
 
-// Config est la partie de la configuration utile à la décision. Labels : ceux que Capsulor traite.
+// Config est la partie de la configuration utile à la décision.
 type Config struct {
-	Labels []string
+	Labels         []string      // labels que Capsulor traite
+	MaxWait        time.Duration // délai laissé au job pour commencer, après le dépôt du jeton
+	MaxJobDuration time.Duration // durée maximale d'un job, comptée depuis l'allumage
 }
 
 // Attempt (tentative) est une exécution d'un job. Handle l'identifie de façon unique ; Labels reprend
@@ -28,12 +31,13 @@ type Attempt struct {
 	Labels []string
 }
 
-// Capsule est une VM jetable. Handle est la tentative qui lui est confiée, vide s'il n'y en a pas : il vient
-// du nom du runner, ou du lancement en cours.
+// Capsule est une VM jetable.
 type Capsule struct {
-	Name      string
-	PoweredOn bool
-	Handle    string
+	Name         string
+	PoweredOn    bool
+	Handle       string        // tentative confiée, d'après le nom du runner ou le lancement en cours ; vide sinon
+	Uptime       time.Duration // temps écoulé depuis l'allumage
+	SinceDeposit time.Duration // temps écoulé depuis le dépôt du jeton ; zéro avant
 }
 
 // isFree dit si la capsule peut recevoir une tentative. Une capsule encore éteinte mais déjà
@@ -55,8 +59,74 @@ type Launch struct {
 	Handle  string
 }
 
-// Decide associe chaque capsule libre à la plus ancienne tentative en attente et pas encore confiée.
-func Decide(config Config, observation Observation) []Launch {
+// StopReason (raison de l'arrêt) est destinée aux journaux.
+type StopReason string
+
+const (
+	KeepRunning  StopReason = ""
+	NoOccupant   StopReason = "aucun occupant connu"
+	NeverStarted StopReason = "le job n'a pas commencé à temps"
+	TooLong      StopReason = "durée maximale dépassée"
+)
+
+// Stop (arrêt) demande d'éteindre une capsule et de supprimer son runner s'il existe encore.
+type Stop struct {
+	Capsule string
+	Reason  StopReason
+}
+
+// Decision est la réponse complète pour un passage.
+type Decision struct {
+	Launches []Launch
+	Stops    []Stop
+}
+
+// Decide choisit les capsules à lancer et celles à arrêter.
+func Decide(config Config, observation Observation) Decision {
+	return Decision{
+		Launches: chooseLaunches(config, observation),
+		Stops:    chooseStops(config, observation),
+	}
+}
+
+// chooseStops passe en revue les capsules allumées.
+func chooseStops(config Config, observation Observation) []Stop {
+	var stops []Stop
+	for _, capsule := range observation.Capsules {
+		if !capsule.PoweredOn {
+			continue
+		}
+		reason := stopReason(config, capsule, observation.Attempts)
+		if reason != KeepRunning {
+			stops = append(stops, Stop{Capsule: capsule.Name, Reason: reason})
+		}
+	}
+	return stops
+}
+
+// stopReason dit pourquoi arrêter une capsule allumée, ou KeepRunning s'il faut la laisser travailler.
+func stopReason(config Config, capsule Capsule, attempts []Attempt) StopReason {
+	if capsule.Handle == "" {
+		return NoOccupant
+	}
+	if capsule.Uptime >= config.MaxJobDuration {
+		return TooLong
+	}
+	if isWaiting(capsule.Handle, attempts) && capsule.SinceDeposit >= config.MaxWait {
+		return NeverStarted
+	}
+	return KeepRunning
+}
+
+// isWaiting dit si Forgejo présente encore cette tentative comme « en attente ».
+func isWaiting(handle string, attempts []Attempt) bool {
+	return slices.ContainsFunc(attempts, func(attempt Attempt) bool {
+		return attempt.Handle == handle && attempt.Status == Waiting
+	})
+}
+
+// chooseLaunches associe chaque capsule libre à la plus ancienne tentative en attente et pas encore confiée.
+func chooseLaunches(config Config, observation Observation) []Launch {
 	queue := waitingQueue(config, observation)
 
 	var launches []Launch
