@@ -3,8 +3,11 @@ package cycle
 
 import (
 	"context"
+	"log/slog"
+	"time"
 
 	"capsulor/internal/decision"
+	"capsulor/internal/forgejo"
 	"capsulor/internal/proxmox"
 )
 
@@ -12,11 +15,17 @@ import (
 type Forge interface {
 	Attempts(ctx context.Context) ([]decision.Attempt, error)
 	Runners(ctx context.Context) ([]decision.Runner, error)
+	CreateRunner(ctx context.Context, name string) (forgejo.Registration, error)
+	DeleteRunner(ctx context.Context, id int64) error
 }
 
 // Hypervisor est ce dont la boucle a besoin de Proxmox.
 type Hypervisor interface {
 	State(ctx context.Context, vmid int) (proxmox.State, error)
+	Rollback(ctx context.Context, vmid int, snapshot string) error
+	Start(ctx context.Context, vmid int) error
+	Stop(ctx context.Context, vmid int) error
+	WriteFile(ctx context.Context, vmid int, path, content string) error
 }
 
 // Capsule désigne une VM jetable et son instantané propre.
@@ -26,14 +35,36 @@ type Capsule struct {
 	Snapshot string
 }
 
-// Cycle relie Forgejo, Proxmox et la décision.
+// Cycle relie Forgejo, Proxmox et la décision. Ses actions se suivent, sans rien faire en parallèle.
 type Cycle struct {
 	forge      Forge
 	hypervisor Hypervisor
+	config     decision.Config
 	capsules   []Capsule
+	logger     *slog.Logger
+	memory     *memory
+	now        func() time.Time
 }
 
 // New prépare la boucle pour ces capsules.
-func New(forge Forge, hypervisor Hypervisor, capsules []Capsule) *Cycle {
-	return &Cycle{forge: forge, hypervisor: hypervisor, capsules: capsules}
+func New(forge Forge, hypervisor Hypervisor, config decision.Config, capsules []Capsule, logger *slog.Logger) *Cycle {
+	return &Cycle{
+		forge:      forge,
+		hypervisor: hypervisor,
+		config:     config,
+		capsules:   capsules,
+		logger:     logger,
+		memory:     newMemory(),
+		now:        time.Now,
+	}
+}
+
+// RunOnce fait un passage complet : observer, se souvenir, décider, agir.
+func (c *Cycle) RunOnce(ctx context.Context) {
+	observation, err := c.observe(ctx)
+	if err != nil {
+		c.logger.Warn("observation incomplète", "error", err)
+	}
+	c.memory.complete(&observation, c.now())
+	c.act(ctx, observation, decision.Decide(c.config, observation))
 }

@@ -12,38 +12,6 @@ import (
 	"capsulor/internal/proxmox"
 )
 
-type fakeForge struct {
-	attempts    []decision.Attempt
-	runners     []decision.Runner
-	attemptsErr error
-	runnersErr  error
-}
-
-func (f *fakeForge) Attempts(context.Context) ([]decision.Attempt, error) {
-	return f.attempts, f.attemptsErr
-}
-
-func (f *fakeForge) Runners(context.Context) ([]decision.Runner, error) {
-	return f.runners, f.runnersErr
-}
-
-type fakeHypervisor struct {
-	states map[int]proxmox.State // une VM absente de la liste donne une erreur
-}
-
-func (f *fakeHypervisor) State(_ context.Context, vmid int) (proxmox.State, error) {
-	state, exists := f.states[vmid]
-	if !exists {
-		return proxmox.State{}, errors.New("VM muette")
-	}
-	return state, nil
-}
-
-var (
-	capsule1    = Capsule{Name: "capsule-1", VMID: 134, Snapshot: "propre"}
-	capsule1Bis = Capsule{Name: "capsule-1-bis", VMID: 135, Snapshot: "propre"}
-)
-
 // ourRunner est un runner tel que Capsulor les crée.
 func ourRunner(id int64, name string) decision.Runner {
 	return decision.Runner{ID: id, Name: name, Ephemeral: true, InOrganization: true}
@@ -136,7 +104,7 @@ func TestObserveCapsules(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			cycle := New(&fakeForge{runners: test.runners}, &fakeHypervisor{states: test.states}, test.capsules)
+			cycle := newTestCycle(&fakeForge{runners: test.runners}, &fakeHypervisor{states: test.states}, test.capsules)
 			got, err := cycle.observe(context.Background())
 			if err != nil {
 				t.Fatal(err)
@@ -193,7 +161,7 @@ func TestObserveAnswers(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			cycle := New(&test.forge, &fakeHypervisor{states: test.states}, []Capsule{capsule1, capsule1Bis})
+			cycle := newTestCycle(&test.forge, &fakeHypervisor{states: test.states}, []Capsule{capsule1, capsule1Bis})
 			got, err := cycle.observe(context.Background())
 			if !reflect.DeepEqual(got, test.want) {
 				t.Errorf("obtenu %+v, attendu %+v", got, test.want)
@@ -210,7 +178,7 @@ func TestObserveAnswers(t *testing.T) {
 
 func TestObserveReportsBothFailures(t *testing.T) {
 	forge := &fakeForge{attemptsErr: errors.New("Forgejo muet")}
-	_, err := New(forge, &fakeHypervisor{}, []Capsule{capsule1}).observe(context.Background())
+	_, err := newTestCycle(forge, &fakeHypervisor{}, []Capsule{capsule1}).observe(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "Forgejo muet") || !strings.Contains(err.Error(), "VM muette") {
 		t.Errorf("les deux pannes devraient être signalées : %v", err)
 	}

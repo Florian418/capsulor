@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"capsulor/internal/decision"
+	"capsulor/internal/forgejo"
 )
 
 // memory retient ce que ni Forgejo ni Proxmox ne disent. Elle disparaît si Capsulor redémarre : rien de
@@ -17,6 +18,7 @@ type memory struct {
 // occupancy (occupation) suit une tentative confiée à une capsule.
 type occupancy struct {
 	handle          string
+	registration    forgejo.Registration
 	recovered       bool // capsule trouvée déjà allumée, et non lancée par ce processus
 	recoveredCycles int
 	depositedAt     time.Time // zéro tant que le jeton n'est pas déposé
@@ -37,14 +39,33 @@ func newMemory() *memory {
 }
 
 // launched note qu'une capsule remise à neuf vient d'être allumée pour cette tentative.
-func (m *memory) launched(capsule, handle string) {
-	m.occupancies[capsule] = &occupancy{handle: handle}
+func (m *memory) launched(capsule, handle string, registration forgejo.Registration) {
+	m.occupancies[capsule] = &occupancy{handle: handle, registration: registration}
 	delete(m.capsuleFailures, capsule)
 }
 
 // deposited note l'heure du dépôt du jeton dans une capsule lancée.
 func (m *memory) deposited(capsule string, now time.Time) {
 	m.occupancies[capsule].depositedAt = now
+}
+
+// awaitsDeposit dit si la capsule, lancée par ce processus, n'a pas encore reçu son jeton.
+func (m *memory) awaitsDeposit(capsule string) bool {
+	current := m.occupancies[capsule]
+	return current != nil && !current.recovered && current.depositedAt.IsZero()
+}
+
+// handle donne la tentative confiée à une capsule, vide si elle est inconnue.
+func (m *memory) handle(capsule string) string {
+	if current := m.occupancies[capsule]; current != nil {
+		return current.handle
+	}
+	return ""
+}
+
+// registration donne le runner d'une capsule qui attend son jeton.
+func (m *memory) registration(capsule string) forgejo.Registration {
+	return m.occupancies[capsule].registration
 }
 
 func (m *memory) capsuleFailed(capsule string, now time.Time) {

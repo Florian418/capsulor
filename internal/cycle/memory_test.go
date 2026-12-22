@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"capsulor/internal/decision"
+	"capsulor/internal/forgejo"
 )
 
 var start = time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
@@ -38,7 +39,7 @@ var (
 
 func TestMemoryFollowsLaunch(t *testing.T) {
 	m := newMemory()
-	m.launched("capsule-1", "handle-a")
+	m.launched("capsule-1", "handle-a", forgejo.Registration{})
 
 	got := complete(m, seen(on, decision.Waiting), 5*time.Second)
 	if want := onNamedA; !reflect.DeepEqual(got, want) {
@@ -56,7 +57,7 @@ func TestMemoryFollowsLaunch(t *testing.T) {
 
 func TestMemoryPrefersLaunchToRunnerName(t *testing.T) {
 	m := newMemory()
-	m.launched("capsule-1", "handle-b")
+	m.launched("capsule-1", "handle-b", forgejo.Registration{})
 	if got := complete(m, seen(onNamedA, decision.Running), 0); got.Handle != "handle-b" {
 		t.Errorf("occupant %q, attendu celui du lancement", got.Handle)
 	}
@@ -64,7 +65,7 @@ func TestMemoryPrefersLaunchToRunnerName(t *testing.T) {
 
 func TestMemoryTimesTheEnd(t *testing.T) {
 	m := newMemory()
-	m.launched("capsule-1", "handle-a")
+	m.launched("capsule-1", "handle-a", forgejo.Registration{})
 
 	steps := []struct {
 		name        string
@@ -117,7 +118,7 @@ func TestMemoryKeepsUnknownOccupantUnknown(t *testing.T) {
 
 func TestMemoryForgetsStoppedCapsule(t *testing.T) {
 	m := newMemory()
-	m.launched("capsule-1", "handle-a")
+	m.launched("capsule-1", "handle-a", forgejo.Registration{})
 	m.deposited("capsule-1", start)
 	if got := complete(m, seen(off, ""), 10*time.Second); !reflect.DeepEqual(got, off) {
 		t.Errorf("capsule éteinte : obtenu %+v, attendu %+v", got, off)
@@ -135,7 +136,7 @@ func failures(m *memory, observation decision.Observation, after time.Duration) 
 
 func TestMemoryCountsAttemptFailures(t *testing.T) {
 	m := newMemory()
-	m.launched("capsule-1", "handle-a")
+	m.launched("capsule-1", "handle-a", forgejo.Registration{})
 
 	// Forgejo est muet quand la VM s'éteint : l'échec se juge à sa prochaine réponse.
 	complete(m, forgejoSilent(off), 10*time.Second)
@@ -149,7 +150,7 @@ func TestMemoryCountsAttemptFailures(t *testing.T) {
 		t.Errorf("un seul lancement compte une seule fois : obtenu %+v, attendu %+v", got, want)
 	}
 
-	m.launched("capsule-1", "handle-a")
+	m.launched("capsule-1", "handle-a", forgejo.Registration{})
 	got = failures(m, seen(off, decision.Waiting), 90*time.Second)
 	if want := (decision.Failures{Count: 2}); got != want {
 		t.Errorf("deuxième échec : obtenu %+v, attendu %+v", got, want)
@@ -174,7 +175,7 @@ func TestMemoryKeepsFailuresWhileForgejoSilent(t *testing.T) {
 func TestMemoryNoFailure(t *testing.T) {
 	t.Run("le job a commencé avant l'extinction", func(t *testing.T) {
 		m := newMemory()
-		m.launched("capsule-1", "handle-a")
+		m.launched("capsule-1", "handle-a", forgejo.Registration{})
 		if got := failures(m, seen(off, decision.Running), time.Minute); got.Count != 0 {
 			t.Errorf("obtenu %+v, aucun échec attendu", got)
 		}
@@ -197,7 +198,7 @@ func TestMemoryCapsuleFailures(t *testing.T) {
 		t.Errorf("obtenu %+v, attendu %+v (P1)", got.Failures, want)
 	}
 
-	m.launched("capsule-1", "handle-a")
+	m.launched("capsule-1", "handle-a", forgejo.Registration{})
 	if got := complete(m, seen(on, decision.Waiting), 50*time.Second); got.Failures.Count != 0 {
 		t.Errorf("lancement réussi : les échecs devraient être oubliés, obtenu %+v", got.Failures)
 	}

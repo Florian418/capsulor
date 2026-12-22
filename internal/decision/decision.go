@@ -95,7 +95,7 @@ const (
 	Interrupted   StopReason = "lancement interrompu par un redémarrage de Capsulor"
 )
 
-// Stop (arrêt) demande d'éteindre une capsule et de supprimer son runner s'il existe encore.
+// Stop (arrêt) demande d'éteindre une capsule. Son runner devient alors un runner oublié.
 type Stop struct {
 	Capsule string
 	Reason  StopReason
