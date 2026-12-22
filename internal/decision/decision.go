@@ -38,11 +38,12 @@ type Attempt struct {
 	Failures Failures // démarrages ratés de cette tentative
 }
 
-// Capsule est une VM jetable.
+// Capsule est une VM jetable. Handle vient du lancement en cours ou, si la capsule est allumée, du nom de
+// son runner. Le runner oublié d'une capsule éteinte ne compte pas : elle est libre.
 type Capsule struct {
 	Name          string
 	PoweredOn     bool
-	Handle        string        // tentative confiée, d'après le nom du runner ou le lancement en cours ; vide sinon
+	Handle        string        // tentative confiée ; vide sinon
 	Uptime        time.Duration // temps écoulé depuis l'allumage
 	SinceDeposit  time.Duration // temps écoulé depuis le dépôt du jeton ; zéro avant, ou si Capsulor a redémarré
 	SinceFinished time.Duration // temps écoulé depuis que la tentative n'est plus ni en attente ni en cours ; zéro avant
@@ -53,10 +54,15 @@ type Capsule struct {
 	RecoveredCycles int
 }
 
+// isOccupied dit si la capsule travaille, ou se prépare à le faire.
+func (c Capsule) isOccupied() bool {
+	return c.PoweredOn || c.Handle != ""
+}
+
 // isFree dit si la capsule peut recevoir une tentative. Une capsule encore éteinte mais déjà
 // choisie (retour à l'état propre en cours) n'est pas libre, ni celle qui vient d'échouer.
 func (c Capsule) isFree() bool {
-	return !c.PoweredOn && c.Handle == "" && !c.Failures.mustWait()
+	return !c.isOccupied() && !c.Failures.mustWait()
 }
 
 // Observation est l'état lu dans Forgejo et Proxmox au début d'un passage. ForgejoOK et ProxmoxOK
@@ -97,21 +103,23 @@ type Stop struct {
 
 // Decision est la réponse complète pour un passage.
 type Decision struct {
-	Launches  []Launch
-	Stops     []Stop
-	Conflicts []string // noms des runners étrangers qui portent un label de Capsulor
+	Launches      []Launch
+	Stops         []Stop
+	Conflicts     []string // noms des runners étrangers qui portent un label de Capsulor
+	OrphanRunners []int64  // identifiants des runners à supprimer : leur capsule ne travaille plus
 }
 
-// Decide choisit les capsules à lancer et celles à arrêter. Sans réponse de Proxmox, l'état des capsules
-// est inconnu : ne rien faire.
+// Decide choisit les capsules à lancer, celles à arrêter et les runners à supprimer. Sans réponse de
+// Proxmox, l'état des capsules est inconnu : ne rien faire.
 func Decide(config Config, observation Observation) Decision {
 	if !observation.ProxmoxOK {
 		return Decision{}
 	}
 	return Decision{
-		Launches:  chooseLaunches(config, observation),
-		Stops:     chooseStops(config, observation),
-		Conflicts: findConflicts(config, observation),
+		Launches:      chooseLaunches(config, observation),
+		Stops:         chooseStops(config, observation),
+		Conflicts:     findConflicts(config, observation),
+		OrphanRunners: findOrphanRunners(observation),
 	}
 }
 

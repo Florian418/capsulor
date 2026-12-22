@@ -87,3 +87,94 @@ func TestDecideStopsDespiteConflict(t *testing.T) {
 		t.Errorf("obtenu %v, attendu %v", got, want)
 	}
 }
+
+func TestDecideOrphanRunners(t *testing.T) {
+	config := Config{Labels: []string{"docker"}, MaxJobDuration: 2 * time.Hour}
+	off := Capsule{Name: "capsule-1"}
+	on := Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-a"}
+	preparing := Capsule{Name: "capsule-1", Handle: "handle-a"}
+	ours := Runner{ID: 7, Name: "capsulor-capsule-1-handle-a", Ephemeral: true, InOrganization: true}
+
+	tests := []struct {
+		name          string
+		forgejoSilent bool
+		proxmoxSilent bool
+		capsules      []Capsule
+		runners       []Runner
+		want          []int64
+	}{
+		{
+			name:     "capsule éteinte, son runner est resté : le supprimer (P7)",
+			capsules: []Capsule{off},
+			runners:  []Runner{ours},
+			want:     []int64{7},
+		},
+		{
+			name:     "capsule allumée : garder son runner",
+			capsules: []Capsule{on},
+			runners:  []Runner{ours},
+		},
+		{
+			name:     "capsule vue éteinte, mais lancement en cours : garder son runner",
+			capsules: []Capsule{preparing},
+			runners:  []Runner{ours},
+		},
+		{
+			name:     "capsule inconnue : ne pas y toucher (R5)",
+			capsules: []Capsule{off},
+			runners:  []Runner{{ID: 7, Name: "capsulor-ailleurs-handle-a", Ephemeral: true, InOrganization: true}},
+		},
+		{
+			name:     "runner permanent : ne pas y toucher (R5)",
+			capsules: []Capsule{off},
+			runners:  []Runner{{ID: 7, Name: "capsulor-capsule-1-handle-a", InOrganization: true}},
+		},
+		{
+			name:     "runner inscrit hors de l'organisation : ne pas y toucher (R5)",
+			capsules: []Capsule{off},
+			runners:  []Runner{{ID: 7, Name: "capsulor-capsule-1-handle-a", Ephemeral: true}},
+		},
+		{
+			name:     "le nom d'une capsule commence comme celui d'une autre, allumée : garder le runner",
+			capsules: []Capsule{off, {Name: "capsule-1-bis", PoweredOn: true, Handle: "handle-b"}},
+			runners:  []Runner{{ID: 7, Name: "capsulor-capsule-1-bis-handle-b", Ephemeral: true, InOrganization: true}},
+		},
+		{
+			name:     "plusieurs runners : supprimer chaque oublié, et lui seul",
+			capsules: []Capsule{off, {Name: "capsule-2", PoweredOn: true, Handle: "handle-b"}},
+			runners: []Runner{
+				ours,
+				{ID: 8, Name: "capsulor-capsule-2-handle-b", Ephemeral: true, InOrganization: true},
+				{ID: 9, Name: "capsulor-capsule-1-handle-c", Ephemeral: true, InOrganization: true},
+			},
+			want: []int64{7, 9},
+		},
+		{
+			name:          "Forgejo muet : ne rien supprimer d'après une ancienne liste (R7)",
+			forgejoSilent: true,
+			capsules:      []Capsule{off},
+			runners:       []Runner{ours},
+		},
+		{
+			name:          "Proxmox muet : ne rien supprimer (R7)",
+			proxmoxSilent: true,
+			capsules:      []Capsule{off},
+			runners:       []Runner{ours},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			observation := Observation{
+				ForgejoOK: !test.forgejoSilent,
+				ProxmoxOK: !test.proxmoxSilent,
+				Capsules:  test.capsules,
+				Runners:   test.runners,
+			}
+			got := Decide(config, observation).OrphanRunners
+			if !slices.Equal(got, test.want) {
+				t.Errorf("obtenu %v, attendu %v", got, test.want)
+			}
+		})
+	}
+}

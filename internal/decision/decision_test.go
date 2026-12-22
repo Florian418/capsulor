@@ -114,6 +114,14 @@ func TestDecideLaunches(t *testing.T) {
 			want: nil,
 		},
 		{
+			name: "capsule allumée sans occupant connu : elle n'est pas libre",
+			observation: Observation{
+				Capsules: []Capsule{{Name: "capsule-1", PoweredOn: true}},
+				Attempts: []Attempt{oldest},
+			},
+			want: nil,
+		},
+		{
 			name: "label inconnu, même plus ancien : l'ignorer et servir le suivant (R4)",
 			observation: Observation{
 				Capsules: []Capsule{free},
