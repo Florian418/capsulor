@@ -161,7 +161,7 @@ Un jeton d'API avec séparation des privilèges, sur les seules VM de la configu
 | **Organisation (retenue)** | Propriétaire de l'organisation, `write:organization` | Gérer secrets, équipes et dépôts de l'organisation, suppression comprise |
 | Dépôt | Propriétaire du dépôt, `write:repository` | Modifier le code |
 
-Ce jeton appartient à un **compte dédié à Capsulor**, sans autre usage, propriétaire de la seule organisation dont il traite les jobs. Forgejo n'a pas de droit limité aux runners ([demande ouverte](https://codeberg.org/forgejo/design/issues/80)). Au démarrage, Capsulor vérifie que ses deux jetons suffisent et s'arrête avec un message clair sinon.
+Ce jeton appartient à un **compte dédié à Capsulor**, sans autre usage, propriétaire de la seule organisation dont il traite les jobs. Forgejo n'a pas de droit limité aux runners ([demande ouverte](https://codeberg.org/forgejo/design/issues/80)). Au démarrage, Capsulor vérifie que les deux jetons sont acceptés et que celui de Proxmox a ses quatre privilèges sur chaque capsule ; il s'arrête avec un message clair sinon. Le droit d'écriture du jeton Forgejo n'est pas vérifiable sans agir : son absence apparaît au premier lancement.
 
 ## 10. Contrat avec la VM
 

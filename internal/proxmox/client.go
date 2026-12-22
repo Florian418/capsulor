@@ -16,7 +16,8 @@ const requestTimeout = 30 * time.Second
 
 // Client parle à un nœud de Proxmox.
 type Client struct {
-	baseURL string
+	apiURL  string
+	nodeURL string
 	token   string
 	http    *http.Client
 
@@ -27,7 +28,8 @@ type Client struct {
 // New prépare un client. token a la forme utilisateur@domaine!nom=secret ; transport porte les réglages TLS.
 func New(address, node, token string, transport http.RoundTripper) *Client {
 	return &Client{
-		baseURL: address + "/api2/json/nodes/" + url.PathEscape(node),
+		apiURL:  address + "/api2/json",
+		nodeURL: address + "/api2/json/nodes/" + url.PathEscape(node),
 		token:   token,
 		http: &http.Client{
 			Transport: transport,
@@ -71,10 +73,15 @@ func (c *Client) State(ctx context.Context, vmid int) (State, error) {
 	}
 }
 
-// call appelle l'API et range la réponse dans target. Proxmox la place dans un champ « data ».
-// form contient les paramètres à envoyer, nil s'il n'y en a pas ; target est nil si la réponse n'intéresse pas.
+// call appelle callURL pour un chemin du nœud.
 func (c *Client) call(ctx context.Context, method, path string, form url.Values, target any) error {
-	request, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, strings.NewReader(form.Encode()))
+	return c.callURL(ctx, method, c.nodeURL+path, form, target)
+}
+
+// callURL appelle l'API et range la réponse dans target. Proxmox la place dans un champ « data ».
+// form contient les paramètres à envoyer, nil s'il n'y en a pas ; target est nil si la réponse n'intéresse pas.
+func (c *Client) callURL(ctx context.Context, method, address string, form url.Values, target any) error {
+	request, err := http.NewRequestWithContext(ctx, method, address, strings.NewReader(form.Encode()))
 	if err != nil {
 		return err
 	}

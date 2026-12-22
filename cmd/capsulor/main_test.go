@@ -29,12 +29,13 @@ type platform struct {
 	mutex   sync.Mutex
 	actions []string
 	jobs    string
+	rights  string // réponse sur les droits du jeton Proxmox
 	refuse  string // début des chemins refusés
 	created context.CancelFunc
 }
 
 func newPlatform(t *testing.T) *platform {
-	p := &platform{jobs: "null"}
+	p := &platform{jobs: "null", rights: `{"data": {"/vms/134": {"VM.Audit": 1, "VM.PowerMgmt": 1, "VM.Snapshot.Rollback": 1, "VM.GuestAgent.FileWrite": 1}}}`}
 	p.Server = httptest.NewTLSServer(p)
 	t.Cleanup(p.Close)
 	return p
@@ -69,6 +70,8 @@ func (p *platform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.created()
 	case "GET " + node + "/qemu/134/status/current":
 		io.WriteString(w, `{"data": {"status": "stopped", "uptime": 0}}`)
+	case "GET /api2/json/access/permissions":
+		io.WriteString(w, p.rights)
 	case "GET " + node + "/tasks/UPID/status":
 		io.WriteString(w, `{"data": {"status": "stopped", "exitstatus": "OK"}}`)
 	default:
@@ -190,6 +193,11 @@ func TestRunRefusesToStart(t *testing.T) {
 			name:   "jeton refusé par Forgejo",
 			change: func(_ *testing.T, p *platform, _ string) { p.refuse = "/api/v1/" },
 			want:   "403",
+		},
+		{
+			name:   "droit manquant dans Proxmox",
+			change: func(_ *testing.T, p *platform, _ string) { p.rights = `{"data": {"/vms/134": {"VM.Audit": 1}}}` },
+			want:   "VM.PowerMgmt",
 		},
 		{
 			name:   "jeton refusé par Proxmox",

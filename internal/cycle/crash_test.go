@@ -74,6 +74,8 @@ func (w *world) DeleteRunner(_ context.Context, id int64) error {
 	return w.call(func() error { w.removeRunner(id); return nil })
 }
 
+func (w *world) CheckPermissions(context.Context, int) error { return nil }
+
 func (w *world) State(context.Context, int) (state proxmox.State, err error) {
 	err = w.call(func() error {
 		if w.on {

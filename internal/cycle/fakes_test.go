@@ -59,7 +59,15 @@ func (f *fakeForge) DeleteRunner(_ context.Context, id int64) error {
 
 type fakeHypervisor struct {
 	states  map[int]proxmox.State // une VM absente de la liste donne une erreur
+	denied  map[int]bool          // VM sur lesquelles le jeton n'a pas les droits
 	journal *journal
+}
+
+func (f *fakeHypervisor) CheckPermissions(_ context.Context, vmid int) error {
+	if f.denied[vmid] {
+		return fmt.Errorf("droits de la VM %d", vmid)
+	}
+	return nil
 }
 
 func (f *fakeHypervisor) State(_ context.Context, vmid int) (proxmox.State, error) {

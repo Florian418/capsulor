@@ -3,6 +3,7 @@ package cycle
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -21,6 +22,7 @@ type Forge interface {
 
 // Hypervisor est ce dont la boucle a besoin de Proxmox.
 type Hypervisor interface {
+	CheckPermissions(ctx context.Context, vmid int) error
 	State(ctx context.Context, vmid int) (proxmox.State, error)
 	Rollback(ctx context.Context, vmid int, snapshot string) error
 	Start(ctx context.Context, vmid int) error
@@ -59,10 +61,15 @@ func New(forge Forge, hypervisor Hypervisor, config decision.Config, capsules []
 	}
 }
 
-// Check vérifie, sans rien modifier, que Forgejo et Proxmox répondent et acceptent les jetons.
+// Check vérifie, sans rien modifier, que Forgejo et Proxmox répondent, et que le jeton de Proxmox a tous
+// ses droits. Forgejo ne permet pas ce second contrôle.
 func (c *Cycle) Check(ctx context.Context) error {
 	_, err := c.observe(ctx)
-	return err
+	problems := []error{err}
+	for _, capsule := range c.capsules {
+		problems = append(problems, c.hypervisor.CheckPermissions(ctx, capsule.VMID))
+	}
+	return errors.Join(problems...)
 }
 
 // Run enchaîne les passages jusqu'à l'annulation de ctx. Le passage en cours va au bout, pour ne pas
