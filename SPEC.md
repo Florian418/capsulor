@@ -1,6 +1,6 @@
 # Capsulor — spécification
 
-Version 0.3, 22/12/2026. Statut : relue, essais du § 14 à faire ; aucun code écrit.
+Version 0.4, 22/12/2026. Statut : relue, essais du § 14 à faire ; aucun code écrit.
 
 Capsulor donne à chaque job de Forgejo Actions une VM Proxmox remise à neuf, puis l'éteint.
 
@@ -160,16 +160,16 @@ Ce jeton appartient à un **compte dédié à Capsulor**, sans autre usage, prop
 
 ## 10. Contrat avec la VM
 
-Capsulor dépose deux fichiers dans `/run/capsulor/` (en mémoire, effacé à l'extinction) :
+Capsulor dépose trois fichiers dans `/run/capsulor/` (en mémoire, effacé à l'extinction) :
 
 1. `token` : le jeton du runner ;
-2. `job.env` : l'`uuid` et le `handle`, écrit **en second** : son écriture déclenche le job.
+2. `job.env` : l'`uuid` et le `handle` ;
+3. `pret` : contenu ignoré, écrit **en dernier**. Sa présence déclenche le job. Une erreur sur ce dépôt ne prouve pas que le job n'est pas parti : la suite se juge sur l'état de la VM et de la tentative.
 
 La VM, configurée par Ansible, doit :
 
 - avoir l'agent QEMU actif et le dossier `/run/capsulor/` réservé à root ;
-- surveiller `job.env` par une unité systemd qui réagit à la **fermeture** du fichier (l'agent ne sait pas écrire de façon atomique), arrêter la surveillance dès le lancement, puis exécuter `forgejo-runner one-job --handle … --wait` ;
-- démarrer cette surveillance **avant** l'agent QEMU, pour qu'aucun dépôt ne passe inaperçu ;
+- surveiller la **présence** de `pret` par une unité systemd, arrêter la surveillance dès le lancement, puis exécuter `forgejo-runner one-job --handle … --wait` ;
 - ignorer un second déclenchement ; Forgejo refuse de toute façon un second job à un runner éphémère ;
 - s'éteindre quand `one-job` se termine, réussi ou non ;
 - ne contenir ni jeton permanent ni service `daemon` dans son état propre.
@@ -205,6 +205,7 @@ Bibliothèque standard de Go uniquement en v1. Tests de mutation envisagés sur 
 
 | Décision | Raison | Écarté |
 |---|---|---|
+| Fichier `pret` déposé en dernier | L'agent crée un fichier, puis l'écrit : un fichier surveillé peut être lu vide. Le contenu de `pret` ne compte pas | Surveiller `job.env` (`PathChanged`) : déclenché dès la création, essai du 22/12/2026 |
 | Dépôt du jeton par l'agent QEMU | Aucune connexion de Capsulor vers une VM qui exécute du code non sûr, aucune clé SSH à garder | SSH : flux réseau, clé privée et lecture de sorties produites par la VM. Exécution par l'agent : exige `VM.GuestAgent.Unrestricted` |
 | La VM s'éteint seule en fin de job | Fin de job visible sans lire la VM ; le délai maximum couvre l'échec | Compte rendu envoyé par la VM |
 | Pas de base de données | Forgejo et Proxmox détiennent déjà l'état ; une copie peut se tromper après une panne | SQLite |
