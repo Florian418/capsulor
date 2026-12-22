@@ -59,6 +59,12 @@ func New(forge Forge, hypervisor Hypervisor, config decision.Config, capsules []
 	}
 }
 
+// Check vérifie, sans rien modifier, que Forgejo et Proxmox répondent et acceptent les jetons.
+func (c *Cycle) Check(ctx context.Context) error {
+	_, err := c.observe(ctx)
+	return err
+}
+
 // Run enchaîne les passages jusqu'à l'annulation de ctx. Le passage en cours va au bout, pour ne pas
 // abandonner un lancement à moitié fait ; les jobs en cours continuent sans Capsulor.
 func (c *Cycle) Run(ctx context.Context, interval time.Duration) {
