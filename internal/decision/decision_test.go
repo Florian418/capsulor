@@ -228,6 +228,21 @@ func TestDecideStops(t *testing.T) {
 			want:    nil,
 		},
 		{
+			name:    "capsule retrouvée après un redémarrage, job en attente au premier passage : patienter (P6)",
+			capsule: Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-waiting", Uptime: time.Hour, RecoveredCycles: 1},
+			want:    nil,
+		},
+		{
+			name:    "capsule retrouvée après un redémarrage, job en attente deux passages de suite : l'arrêter (P6)",
+			capsule: Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-waiting", Uptime: time.Minute, RecoveredCycles: 2},
+			want:    []Stop{{Capsule: "capsule-1", Reason: Interrupted}},
+		},
+		{
+			name:    "capsule retrouvée après un redémarrage, job en cours : le laisser travailler (P6)",
+			capsule: Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-running", Uptime: time.Hour, RecoveredCycles: 2},
+			want:    nil,
+		},
+		{
 			name:    "Forgejo dit « en cours », le chronomètre de fin dit le contraire : croire Forgejo",
 			capsule: Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-running", Uptime: time.Hour, SinceFinished: 2 * time.Minute},
 			want:    nil,

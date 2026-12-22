@@ -134,7 +134,7 @@ Reprise, pour une capsule trouvée allumée au démarrage de Capsulor :
 | Après l'allumage, avant la création du runner | Allumée, aucun runner | Éteindre |
 | Après la création du runner, jeton déposé ou non | Allumée, runner présent, tentative **en attente** pendant deux passages de suite | Éteindre et supprimer le runner : aucun job n'a commencé, la tentative repart sur une VM neuve |
 | Pendant le job | Allumée, tentative **en cours** | Continuer à surveiller |
-| Après le job | Allumée, tentative finie | Éteindre |
+| Après le job | Allumée, tentative finie | Éteindre : tout de suite si le runner a disparu (R6), sinon après le délai de P5 |
 
 La liste des jobs de Forgejo ne dit pas quel runner exécute une tentative. R10 lève le doute : une tentative en cours est forcément celle de la capsule qui porte son `handle`. L'état affiché du runner (`active`, `idle`) ne sert pas à décider : Forgejo 15 le passe à `idle` après 10 secondes sans activité, même pendant un job.
 

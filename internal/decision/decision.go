@@ -15,6 +15,10 @@ const (
 	Running AttemptStatus = "running"
 )
 
+// maxRecoveredCycles est le nombre de passages après lequel une capsule retrouvée allumée, dont le job
+// attend encore, est abandonnée. Un seul ne suffit pas : le job est peut-être sur le point de commencer.
+const maxRecoveredCycles = 2
+
 // Config est la partie de la configuration utile à la décision.
 type Config struct {
 	Labels         []string      // labels que Capsulor traite
@@ -43,6 +47,10 @@ type Capsule struct {
 	SinceDeposit  time.Duration // temps écoulé depuis le dépôt du jeton ; zéro avant, ou si Capsulor a redémarré
 	SinceFinished time.Duration // temps écoulé depuis que la tentative n'est plus ni en attente ni en cours ; zéro avant
 	Failures      Failures      // retours à l'état propre ratés sur cette capsule
+
+	// RecoveredCycles compte les passages de suite où la tentative est encore en attente, pour une capsule
+	// déjà allumée au démarrage de Capsulor ; zéro si Capsulor l'a lancée lui-même depuis.
+	RecoveredCycles int
 }
 
 // isFree dit si la capsule peut recevoir une tentative. Une capsule encore éteinte mais déjà
@@ -78,6 +86,7 @@ const (
 	NeverStarted  StopReason = "le job n'a pas commencé à temps"
 	TooLong       StopReason = "durée maximale dépassée"
 	NotShutDown   StopReason = "job fini, VM restée allumée"
+	Interrupted   StopReason = "lancement interrompu par un redémarrage de Capsulor"
 )
 
 // Stop (arrêt) demande d'éteindre une capsule et de supprimer son runner s'il existe encore.
@@ -136,6 +145,12 @@ func stopReason(config Config, capsule Capsule, observation Observation) StopRea
 
 	switch statusOf(capsule.Handle, observation.Attempts) {
 	case Waiting:
+		if capsule.RecoveredCycles >= maxRecoveredCycles {
+			return Interrupted
+		}
+		if capsule.RecoveredCycles > 0 {
+			return KeepRunning // moment du dépôt oublié : les deux délais suivants n'ont plus de sens
+		}
 		if capsule.SinceDeposit == 0 && capsule.Uptime >= config.MaxStartup {
 			return StartupFailed
 		}
