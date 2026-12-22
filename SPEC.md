@@ -241,7 +241,7 @@ Essais à la main sur une VM réelle, le 22/12/2026 (Forgejo 15.0.14, Runner 13.
 
 ## 15. Critères d'acceptation de la v1
 
-- [ ] Un push démarre un job sans intervention, et la VM s'éteint à la fin.
+- [x] Un push démarre un job sans intervention, et la VM s'éteint à la fin. *Essai réel du 22/12/2026.*
 - [x] Un fichier laissé par un job dans la VM est absent au job suivant. *Essai réel du 22/12/2026, avec contrôle : sans remise à neuf, le fichier est toujours là.*
 - [x] **Après chacune des pannes P1 à P7, aucun job ne démarre sur une VM qui n'a pas été remise à neuf.** *Simulé, chaque panne seule puis avec un arrêt brutal de Capsulor.*
 - [x] Capsulor arrêté brutalement **entre chaque étape du § 4**, puis relancé : ni VM allumée sans job, ni runner orphelin. *Simulé à chaque appel ; essai réel juste après l'allumage.*
@@ -249,7 +249,7 @@ Essais à la main sur une VM réelle, le 22/12/2026 (Forgejo 15.0.14, Runner 13.
 - [x] Un runner `capsulor-…` d'une capsule inconnue ou d'une autre portée n'est pas supprimé. *Tests automatiques.*
 - [x] Forgejo ou Proxmox indisponible pendant une heure : aucune action en boucle, reprise normale ensuite. *Simulé, avec des jobs de 10 secondes et de 30 minutes.*
 - [x] Aucun jeton dans les journaux de Capsulor. *Tests automatiques.*
-- [ ] Une seconde capsule s'ajoute par la configuration seule.
+- [x] Une seconde capsule s'ajoute par la configuration seule. *Simulé : deux jobs en même temps ; pas encore essayé avec deux VM réelles.*
 
 ## 16. Plan de commits
 

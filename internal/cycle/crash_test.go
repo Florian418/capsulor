@@ -15,7 +15,7 @@ import (
 	"capsulor/internal/proxmox"
 )
 
-// world simule Forgejo, Proxmox et une VM qui exécute vraiment les jobs confiés. Il survit aux
+// world simule Forgejo, Proxmox et des VM qui exécutent vraiment les jobs confiés. Il survit aux
 // plantages de Capsulor, comme en vrai.
 type world struct {
 	t       *testing.T
@@ -25,16 +25,10 @@ type world struct {
 	lastID  int64
 	runs    map[string]int // nombre d'exécutions par handle
 
-	on        bool
-	onSince   time.Time
-	dirty     bool // un job est passé depuis la dernière remise à neuf
-	files     map[string]string
-	runningID string // handle du job en cours dans la VM
-	remaining int    // passages restants avant la fin de ce job
-	jobPasses int    // durée d'un job, en passages
-	used      bool   // la VM a été allumée depuis la dernière remise à neuf
-	hung      bool   // le job est fini, mais la VM ne s'éteint pas
-	silent    bool   // l'agent ne répond pas de tout cet allumage
+	capsules  []Capsule // celles de la configuration de Capsulor
+	vms       map[int]*machine
+	jobPasses int // durée d'un job, en passages
+	peak      int // plus grand nombre de jobs en cours en même temps
 
 	faults     faults
 	faultsFrom int            // les pannes commencent quand il reste au plus ce nombre de jobs
@@ -43,6 +37,19 @@ type world struct {
 	calls      int
 	crashAt    int  // numéro de l'appel qui fait planter Capsulor ; zéro pour jamais
 	afterwards bool // planter juste après l'effet de l'appel, et non juste avant
+}
+
+// machine est une VM simulée.
+type machine struct {
+	on        bool
+	onSince   time.Time
+	dirty     bool // un job est passé depuis la dernière remise à neuf
+	used      bool // la VM a été allumée depuis la dernière remise à neuf
+	files     map[string]string
+	runningID string // handle du job en cours dans la VM
+	remaining int    // passages restants avant la fin de ce job
+	hung      bool   // le job est fini, mais la VM ne s'éteint pas
+	silent    bool   // l'agent ne répond pas de tout cet allumage
 }
 
 type crash struct{}
@@ -106,63 +113,68 @@ func (w *world) DeleteRunner(_ context.Context, id int64) error {
 
 func (w *world) CheckPermissions(context.Context, int) error { return nil }
 
-func (w *world) State(context.Context, int) (state proxmox.State, err error) {
+func (w *world) State(_ context.Context, vmid int) (state proxmox.State, err error) {
+	vm := w.vms[vmid]
 	err = w.call(func() error {
-		if w.on {
-			state = proxmox.State{PoweredOn: true, Uptime: w.clock.Sub(w.onSince)}
+		if vm.on {
+			state = proxmox.State{PoweredOn: true, Uptime: w.clock.Sub(vm.onSince)}
 		}
 		return nil
 	})
 	return state, err
 }
 
-func (w *world) Rollback(context.Context, int, string) error {
+func (w *world) Rollback(_ context.Context, vmid int, _ string) error {
+	vm := w.vms[vmid]
 	return w.call(func() error {
 		if w.fails(&w.faults.rollback) {
 			return errors.New("remise à neuf impossible")
 		}
-		w.powerOff()
-		w.dirty, w.used = false, false
+		vm.powerOff()
+		vm.dirty, vm.used = false, false
 		return nil
 	})
 }
 
-func (w *world) Start(context.Context, int) error {
+func (w *world) Start(_ context.Context, vmid int) error {
+	vm := w.vms[vmid]
 	return w.call(func() error {
-		if w.used {
+		if vm.used {
 			w.t.Error("la VM est rallumée sans remise à neuf (R1)")
 		}
 		if w.fails(&w.faults.start) {
 			return errors.New("allumage impossible")
 		}
-		w.on, w.onSince, w.used = true, w.clock, true
-		w.silent = w.fails(&w.faults.agent)
+		vm.on, vm.onSince, vm.used = true, w.clock, true
+		vm.silent = w.fails(&w.faults.agent)
 		return nil
 	})
 }
 
-func (w *world) Stop(context.Context, int) error {
+func (w *world) Stop(_ context.Context, vmid int) error {
+	vm := w.vms[vmid]
 	return w.call(func() error {
 		// Forgejo marque en échec le job d'une VM coupée.
-		w.jobs = slices.DeleteFunc(w.jobs, func(job decision.Attempt) bool { return job.Handle == w.runningID })
-		w.powerOff()
+		w.jobs = slices.DeleteFunc(w.jobs, func(job decision.Attempt) bool { return job.Handle == vm.runningID })
+		vm.powerOff()
 		return nil
 	})
 }
 
-func (w *world) WriteFile(_ context.Context, _ int, path, content string) error {
+func (w *world) WriteFile(_ context.Context, vmid int, path, content string) error {
+	vm := w.vms[vmid]
 	return w.call(func() error {
-		if !w.on || w.silent || w.clock.Sub(w.onSince) < 15*time.Second {
+		if !vm.on || vm.silent || w.clock.Sub(vm.onSince) < 15*time.Second {
 			return errors.New("l'agent ne répond pas")
 		}
-		w.files[path] = content
+		vm.files[path] = content
 		return nil
 	})
 }
 
-func (w *world) powerOff() {
-	w.on, w.runningID, w.hung, w.silent = false, "", false, false
-	w.files = map[string]string{}
+func (vm *machine) powerOff() {
+	vm.on, vm.runningID, vm.hung, vm.silent = false, "", false, false
+	vm.files = map[string]string{}
 }
 
 func (w *world) removeRunner(id int64) {
@@ -170,71 +182,84 @@ func (w *world) removeRunner(id int64) {
 }
 
 // runnerID donne le runner dont la VM a reçu le jeton, zéro s'il n'est plus inscrit.
-func (w *world) runnerID() int64 {
+func (w *world) runnerID(vm *machine) int64 {
 	for _, runner := range w.runners {
-		if w.files[tokenFile] == fmt.Sprintf("jeton-%d", runner.ID) {
+		if vm.files[tokenFile] == fmt.Sprintf("jeton-%d", runner.ID) {
 			return runner.ID
 		}
 	}
 	return 0
 }
 
-// tick avance de 10 secondes : la VM commence le job confié, ou le finit et s'éteint.
+// tick avance de 10 secondes toutes les VM.
 func (w *world) tick() {
 	w.clock = w.clock.Add(10 * time.Second)
-	if !w.on || w.hung || w.files[readyFile] == "" {
+	running := 0
+	for _, capsule := range w.capsules {
+		vm := w.vms[capsule.VMID]
+		w.advance(vm)
+		if vm.runningID != "" {
+			running++
+		}
+	}
+	w.peak = max(w.peak, running)
+}
+
+// advance fait commencer à la VM le job confié, ou le finit et l'éteint.
+func (w *world) advance(vm *machine) {
+	if !vm.on || vm.hung || vm.files[readyFile] == "" {
 		return
 	}
-	if w.runningID != "" {
-		w.remaining--
-		if w.remaining > 0 {
+	if vm.runningID != "" {
+		vm.remaining--
+		if vm.remaining > 0 {
 			return
 		}
 		hung := w.fails(&w.faults.hung)
-		w.jobs = slices.DeleteFunc(w.jobs, func(job decision.Attempt) bool { return job.Handle == w.runningID })
-		w.removeRunner(w.runnerID())
+		w.jobs = slices.DeleteFunc(w.jobs, func(job decision.Attempt) bool { return job.Handle == vm.runningID })
+		w.removeRunner(w.runnerID(vm))
 		if hung {
-			w.runningID, w.hung = "", true
+			vm.runningID, vm.hung = "", true
 			return
 		}
-		w.powerOff()
+		vm.powerOff()
 		return
 	}
 	i := slices.IndexFunc(w.jobs, func(job decision.Attempt) bool {
-		return job.Status == decision.Waiting && strings.Contains(w.files[jobFile], "CAPSULOR_HANDLE="+job.Handle+"\n")
+		return job.Status == decision.Waiting && strings.Contains(vm.files[jobFile], "CAPSULOR_HANDLE="+job.Handle+"\n")
 	})
-	if i < 0 || w.runnerID() == 0 {
-		w.powerOff()
+	if i < 0 || w.runnerID(vm) == 0 {
+		vm.powerOff()
 		return
 	}
 	if w.fails(&w.faults.held) {
-		w.hung = true
+		vm.hung = true
 		return
 	}
 	if w.fails(&w.faults.canceled) {
 		w.canceled[w.jobs[i].Handle]++
 		w.jobs = slices.Delete(w.jobs, i, i+1)
-		w.hung = true
+		vm.hung = true
 		return
 	}
-	if w.dirty {
+	if vm.dirty {
 		w.t.Errorf("%s démarre sur une VM qui n'a pas été remise à neuf (R1)", w.jobs[i].Handle)
 	}
-	w.dirty = true
-	w.runningID = w.jobs[i].Handle
-	w.remaining = w.jobPasses
+	vm.dirty = true
+	vm.runningID = w.jobs[i].Handle
+	vm.remaining = w.jobPasses
 	if w.fails(&w.faults.endless) {
-		w.remaining = math.MaxInt
+		vm.remaining = math.MaxInt
 	}
 	w.jobs[i].Status = decision.Running
-	w.runs[w.runningID]++
+	w.runs[vm.runningID]++
 }
 
-// live fait tourner Capsulor pendant ce nombre de passages de 10 secondes ; après un plantage, un nouveau processus repart
-// sans mémoire.
+// live fait tourner Capsulor pendant ce nombre de passages de 10 secondes ; après un plantage, un nouveau
+// processus repart sans mémoire.
 func (w *world) live(passes int) {
 	start := func() *Cycle {
-		cycle := newTestCycle(w, w, []Capsule{capsule1})
+		cycle := newTestCycle(w, w, w.capsules)
 		cycle.now = func() time.Time { return w.clock }
 		return cycle
 	}
@@ -255,15 +280,20 @@ func (w *world) live(passes int) {
 	}
 }
 
-func newWorld(t *testing.T) *world {
+func newWorld(t *testing.T, capsules ...Capsule) *world {
+	vms := map[int]*machine{}
+	for _, capsule := range capsules {
+		vms[capsule.VMID] = &machine{files: map[string]string{}}
+	}
 	return &world{
+		capsules:   capsules,
+		vms:        vms,
 		t:          t,
 		jobPasses:  1,
 		clock:      start,
 		runs:       map[string]int{},
 		canceled:   map[string]int{},
 		faultsFrom: 2,
-		files:      map[string]string{},
 		jobs: []decision.Attempt{
 			{ID: 2, Handle: "second", Status: decision.Waiting, Labels: []string{"docker"}},
 			{ID: 1, Handle: "premier", Status: decision.Waiting, Labels: []string{"docker"}},
@@ -277,8 +307,10 @@ func (w *world) check() {
 	if len(w.jobs) != 0 || first != 1 || second != 1 {
 		w.t.Errorf("chaque job devrait avoir tourné une fois : exécutions %v, annulations %v, restants %v", w.runs, w.canceled, w.jobs)
 	}
-	if w.on {
-		w.t.Error("la VM est restée allumée sans job")
+	for vmid, vm := range w.vms {
+		if vm.on {
+			w.t.Errorf("la VM %d est restée allumée sans job", vmid)
+		}
 	}
 	if len(w.runners) != 0 {
 		w.t.Errorf("runners oubliés : %v", w.runners)
@@ -287,7 +319,7 @@ func (w *world) check() {
 
 // Capsulor est arrêté brutalement avant ou après chacun de ses appels, l'un après l'autre.
 func TestSurvivesCrashAnywhere(t *testing.T) {
-	reference := newWorld(t)
+	reference := newWorld(t, capsule1)
 	reference.live(120)
 	reference.check()
 
@@ -296,7 +328,7 @@ func TestSurvivesCrashAnywhere(t *testing.T) {
 	for crashAt := 1; crashAt <= last; crashAt++ {
 		for _, afterwards := range []bool{false, true} {
 			t.Run(fmt.Sprintf("appel %d, après=%t", crashAt, afterwards), func(t *testing.T) {
-				w := newWorld(t)
+				w := newWorld(t, capsule1)
 				w.crashAt, w.afterwards = crashAt, afterwards
 				w.live(120)
 				w.check()

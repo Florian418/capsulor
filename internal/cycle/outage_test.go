@@ -119,7 +119,7 @@ func TestSurvivesHourLongOutage(t *testing.T) {
 				jobPasses = long
 			}
 			t.Run(fmt.Sprintf("%s, dès le passage %d, jobs de %d passages", test.name, begin+1, jobPasses), func(t *testing.T) {
-				o := &outage{world: newWorld(t)}
+				o := &outage{world: newWorld(t, capsule1)}
 				o.jobPasses = jobPasses
 				cycle := newTestCycle(o, o, []Capsule{capsule1})
 				cycle.now = func() time.Time { return o.clock }

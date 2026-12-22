@@ -27,7 +27,7 @@ func TestSurvivesEachFault(t *testing.T) {
 		for _, faultsFrom := range []int{2, 1} {
 			for crashAt := 0; crashAt <= 100; crashAt += 5 { // zéro : pas d'arrêt brutal
 				t.Run(fmt.Sprintf("%s, %d jobs restants, arrêt à l'appel %d", test.name, faultsFrom, crashAt), func(t *testing.T) {
-					w := newWorld(t)
+					w := newWorld(t, capsule1)
 					w.faults, w.faultsFrom, w.crashAt = test.faults, faultsFrom, crashAt
 					w.live(test.passes)
 					w.check()
