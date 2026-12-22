@@ -1,6 +1,6 @@
 # Capsulor — spécification
 
-Version 0.6, 22/12/2026. Statut : relue, essais du § 14 terminés, code en cours.
+Version 0.7, 22/12/2026. Statut : relue, essais du § 14 terminés, code en cours.
 
 Capsulor donne à chaque job de Forgejo Actions une VM Proxmox remise à neuf, puis l'éteint.
 
@@ -26,6 +26,7 @@ Capsulor donne à chaque job de Forgejo Actions une VM Proxmox remise à neuf, p
 - création, destruction et mise à jour des VM (OpenTofu et Ansible) ;
 - exécution des jobs (`forgejo-runner`) et file d'attente (Forgejo) ;
 - interface web, webhooks, autres forges, autres hyperviseurs ;
+- mesures pour Prometheus (page `/metrics`), prévues juste après la v1 ;
 - contrôle de la RAM de l'hôte (utile à partir de deux capsules).
 
 ## 3. Cas d'usage
@@ -193,6 +194,10 @@ Un fichier JSON : adresses de Forgejo et de Proxmox, autorité TLS, organisation
 | Extinction de la VM après son job (P5) | 2 min |
 
 Une configuration invalide empêche le démarrage. TLS est toujours vérifié ; aucune option ne le désactive.
+
+### Journaux
+
+Une ligne JSON par événement (`log/slog`) sur la sortie standard, reprise par le journal de systemd. Un agent peut l'envoyer à Loki ; Capsulor ne dépend ni de l'un ni de l'autre. Chaque décision donne sa raison, avec la capsule et le `handle` dans des champs séparés.
 
 ## 12. Architecture
 
