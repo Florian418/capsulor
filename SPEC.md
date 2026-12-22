@@ -13,6 +13,7 @@ Capsulor donne à chaque job de Forgejo Actions une VM Proxmox remise à neuf, p
 | Tentative | `Attempt` | Une exécution d'un job. Forgejo l'identifie par un `handle` ; relancer un job crée une nouvelle tentative |
 | Runner éphémère | `Runner` | Inscription Forgejo valable pour un seul job, avec son jeton |
 | Lancement | `Launch` | Séquence complète : retour à l'état propre, allumage, runner, dépôt |
+| Arrêt | `Stop`, `StopReason` | Extinction forcée d'une capsule, avec sa raison |
 | File d'attente | `waitingQueue` | Tentatives en attente, de la plus ancienne à la plus récente |
 | Passage | `Cycle` | Un tour de boucle : lire l'état réel, décider, agir |
 
@@ -189,6 +190,7 @@ Un fichier JSON : adresses de Forgejo et de Proxmox, autorité TLS, organisation
 | Démarrage de la VM | 3 min |
 | Attente du job (P3), entre le dépôt du jeton et le début du job | 10 min |
 | Durée maximale d'un job (P4) | 2 h |
+| Extinction de la VM après son job (P5) | 2 min |
 
 Une configuration invalide empêche le démarrage. TLS est toujours vérifié ; aucune option ne le désactive.
 
@@ -204,7 +206,7 @@ Une configuration invalide empêche le démarrage. TLS est toujours vérifié ; 
 
 Bibliothèque standard de Go uniquement en v1. Noms du code et des paquets en anglais ; commentaires, noms des cas de test et documentation en français.
 
-Tests de mutation sur `internal/decision` à chaque commit : une erreur introduite volontairement doit faire échouer un test. Une erreur non détectée est corrigée par un test, ou justifiée si elle ne change pas le résultat. Outil envisagé : [Gremlins](https://github.com/go-gremlins/gremlins).
+Tests de mutation sur `internal/decision` à chaque commit : une erreur introduite volontairement doit faire échouer un test. Une erreur non détectée est corrigée par un test, ou justifiée si elle ne change pas le résultat. Outil : [Gremlins](https://github.com/go-gremlins/gremlins).
 
 ## 13. Décisions
 
@@ -231,6 +233,7 @@ Essais à la main sur une VM réelle, le 22/12/2026 (Forgejo 15.0.14, Runner 13.
 | H5 | Le nom du runner, `handle` compris, est accepté et reste inchangé pendant le job | **Prouvé** |
 | H6 | Le délai entre le push et le début du job est acceptable | **16 s** du retour à l'état propre au début du job, plus 10 s au plus pour un passage |
 | H7 | Le compte dédié ne voit ni ne modifie rien hors de son organisation | Compte, administration et dépôt refusés (403) ; compte membre d'une seule organisation |
+
 ## 15. Critères d'acceptation de la v1
 
 - [ ] Un push démarre un job sans intervention, et la VM s'éteint à la fin.

@@ -160,8 +160,10 @@ func TestDecideLaunches(t *testing.T) {
 func TestDecideStops(t *testing.T) {
 	config := Config{
 		Labels:         []string{"docker"},
+		MaxStartup:     3 * time.Minute,
 		MaxWait:        10 * time.Minute,
 		MaxJobDuration: 2 * time.Hour,
+		MaxShutdown:    2 * time.Minute,
 	}
 	attempts := []Attempt{
 		{ID: 1, Handle: "handle-waiting", Status: Waiting, Labels: []string{"docker"}},
@@ -207,6 +209,36 @@ func TestDecideStops(t *testing.T) {
 			name:    "capsule allumée depuis 2 heures : l'arrêter (P4)",
 			capsule: Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-running", Uptime: 2 * time.Hour, SinceDeposit: 2*time.Hour - 14*time.Second},
 			want:    []Stop{{Capsule: "capsule-1", Reason: TooLong}},
+		},
+		{
+			name:    "la VM démarre depuis moins de 3 minutes : patienter",
+			capsule: Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-waiting", Uptime: 3*time.Minute - time.Second},
+			want:    nil,
+		},
+		{
+			name:    "toujours pas de jeton déposé après 3 minutes : l'arrêter (P2)",
+			capsule: Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-waiting", Uptime: 3 * time.Minute},
+			want:    []Stop{{Capsule: "capsule-1", Reason: StartupFailed}},
+		},
+		{
+			name:    "job en cours, dépôt oublié après un redémarrage de Capsulor : le laisser travailler",
+			capsule: Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-running", Uptime: time.Hour},
+			want:    nil,
+		},
+		{
+			name:    "Forgejo dit « en cours », le chronomètre de fin dit le contraire : croire Forgejo",
+			capsule: Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-running", Uptime: time.Hour, SinceFinished: 2 * time.Minute},
+			want:    nil,
+		},
+		{
+			name:    "job fini depuis moins de 2 minutes : laisser la VM s'éteindre seule",
+			capsule: Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-finished", Uptime: time.Hour, SinceFinished: 2*time.Minute - time.Second},
+			want:    nil,
+		},
+		{
+			name:    "job fini depuis 2 minutes, VM encore allumée : l'arrêter (P5)",
+			capsule: Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-finished", Uptime: time.Hour, SinceFinished: 2 * time.Minute},
+			want:    []Stop{{Capsule: "capsule-1", Reason: NotShutDown}},
 		},
 	}
 

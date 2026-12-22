@@ -18,8 +18,10 @@ const (
 // Config est la partie de la configuration utile à la décision.
 type Config struct {
 	Labels         []string      // labels que Capsulor traite
+	MaxStartup     time.Duration // délai laissé à la VM pour démarrer et recevoir son jeton
 	MaxWait        time.Duration // délai laissé au job pour commencer, après le dépôt du jeton
 	MaxJobDuration time.Duration // durée maximale d'un job, comptée depuis l'allumage
+	MaxShutdown    time.Duration // délai laissé à la VM pour s'éteindre seule après son job
 }
 
 // Attempt (tentative) est une exécution d'un job. Handle l'identifie de façon unique ; Labels reprend
@@ -33,11 +35,12 @@ type Attempt struct {
 
 // Capsule est une VM jetable.
 type Capsule struct {
-	Name         string
-	PoweredOn    bool
-	Handle       string        // tentative confiée, d'après le nom du runner ou le lancement en cours ; vide sinon
-	Uptime       time.Duration // temps écoulé depuis l'allumage
-	SinceDeposit time.Duration // temps écoulé depuis le dépôt du jeton ; zéro avant
+	Name          string
+	PoweredOn     bool
+	Handle        string        // tentative confiée, d'après le nom du runner ou le lancement en cours ; vide sinon
+	Uptime        time.Duration // temps écoulé depuis l'allumage
+	SinceDeposit  time.Duration // temps écoulé depuis le dépôt du jeton ; zéro avant, ou si Capsulor a redémarré
+	SinceFinished time.Duration // temps écoulé depuis que la tentative n'est plus ni en attente ni en cours ; zéro avant
 }
 
 // isFree dit si la capsule peut recevoir une tentative. Une capsule encore éteinte mais déjà
@@ -63,10 +66,12 @@ type Launch struct {
 type StopReason string
 
 const (
-	KeepRunning  StopReason = ""
-	NoOccupant   StopReason = "aucun occupant connu"
-	NeverStarted StopReason = "le job n'a pas commencé à temps"
-	TooLong      StopReason = "durée maximale dépassée"
+	KeepRunning   StopReason = ""
+	NoOccupant    StopReason = "aucun occupant connu"
+	StartupFailed StopReason = "la VM n'a pas démarré à temps"
+	NeverStarted  StopReason = "le job n'a pas commencé à temps"
+	TooLong       StopReason = "durée maximale dépassée"
+	NotShutDown   StopReason = "job fini, VM restée allumée"
 )
 
 // Stop (arrêt) demande d'éteindre une capsule et de supprimer son runner s'il existe encore.
@@ -112,17 +117,33 @@ func stopReason(config Config, capsule Capsule, attempts []Attempt) StopReason {
 	if capsule.Uptime >= config.MaxJobDuration {
 		return TooLong
 	}
-	if isWaiting(capsule.Handle, attempts) && capsule.SinceDeposit >= config.MaxWait {
-		return NeverStarted
+
+	switch statusOf(capsule.Handle, attempts) {
+	case Waiting:
+		if capsule.SinceDeposit == 0 && capsule.Uptime >= config.MaxStartup {
+			return StartupFailed
+		}
+		if capsule.SinceDeposit >= config.MaxWait {
+			return NeverStarted
+		}
+	case Running:
+		return KeepRunning
+	default:
+		if capsule.SinceFinished >= config.MaxShutdown {
+			return NotShutDown
+		}
 	}
 	return KeepRunning
 }
 
-// isWaiting dit si Forgejo présente encore cette tentative comme « en attente ».
-func isWaiting(handle string, attempts []Attempt) bool {
-	return slices.ContainsFunc(attempts, func(attempt Attempt) bool {
-		return attempt.Handle == handle && attempt.Status == Waiting
-	})
+// statusOf donne l'état d'une tentative dans la liste de Forgejo, vide si elle n'y figure plus.
+func statusOf(handle string, attempts []Attempt) AttemptStatus {
+	for _, attempt := range attempts {
+		if attempt.Handle == handle {
+			return attempt.Status
+		}
+	}
+	return ""
 }
 
 // chooseLaunches associe chaque capsule libre à la plus ancienne tentative en attente et pas encore confiée.
@@ -146,8 +167,8 @@ func chooseLaunches(config Config, observation Observation) []Launch {
 }
 
 // waitingQueue (file d'attente) garde les tentatives en attente, destinées à Capsulor et pas encore
-// confiées, de la plus ancienne à la plus récente. Une tentative confiée reste « en attente » pour Forgejo jusqu'à ce que
-// son job commence.
+// confiées, de la plus ancienne à la plus récente. Une tentative confiée reste « en attente » pour
+// Forgejo jusqu'à ce que son job commence.
 func waitingQueue(config Config, observation Observation) []Attempt {
 	var queue []Attempt
 	for _, attempt := range observation.Attempts {
