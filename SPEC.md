@@ -1,6 +1,6 @@
 # Capsulor — spécification
 
-Version 0.4, 22/12/2026. Statut : relue, essais du § 14 à faire ; aucun code écrit.
+Version 0.5, 22/12/2026. Statut : relue, essais du § 14 terminés ; aucun code écrit.
 
 Capsulor donne à chaque job de Forgejo Actions une VM Proxmox remise à neuf, puis l'éteint.
 
@@ -76,6 +76,7 @@ Chaque règle donne au moins un test.
 | R8 | Un jeton n'apparaît ni dans un journal, ni dans un message d'erreur, ni dans une ligne de commande |
 | R9 | L'arrêt d'une capsule par Capsulor est immédiat, sans attendre le système de la VM : son disque sera de toute façon effacé |
 | R10 | Les labels de Capsulor lui sont réservés : si un autre runner de l'organisation porte l'un d'eux, Capsulor le signale et ne prend plus de job |
+| R11 | Les tentatives sont servies de la plus ancienne à la plus récente (`id` croissant) : Forgejo les liste dans l'ordre inverse |
 
 ## 6. États d'une capsule
 
@@ -210,23 +211,22 @@ Bibliothèque standard de Go uniquement en v1. Tests de mutation envisagés sur 
 | La VM s'éteint seule en fin de job | Fin de job visible sans lire la VM ; le délai maximum couvre l'échec | Compte rendu envoyé par la VM |
 | Pas de base de données | Forgejo et Proxmox détiennent déjà l'état ; une copie peut se tromper après une panne | SQLite |
 | Retour à un instantané | VMID, adresse et MAC fixes ; droits Proxmox réduits | Clone puis destruction : exige de créer et supprimer des VM |
-| Runner inscrit au niveau de l'organisation | Le jeton ne permet pas de modifier le code | Inscription par dépôt : `write:repository` |
+| Runner inscrit au niveau de l'organisation | Un jeton volé peut supprimer des dépôts (une sauvegarde les rétablit), mais ne donne pas accès au code | Jeton limité à des dépôts précis, avec `write:repository` : il pourrait modifier un workflow, donc atteindre les secrets de déploiement ; liste de dépôts à tenir à jour |
 | Interrogation périodique | Suffisante pour quelques jobs | Webhooks de job : à partir de Forgejo 17 selon la documentation de kuiper-forge ; l'interrogation resterait nécessaire en secours |
 
 ## 14. À prouver avant de coder
 
-Essais à la main, sur une VM réelle. Un échec modifie cette spécification.
+Essais à la main sur une VM réelle, le 22/12/2026 (Forgejo 15.0.14, Runner 13.3.0, Proxmox VE 9.3.1).
 
-| N° | Hypothèse | Si elle est fausse |
+| N° | Hypothèse | Résultat |
 |---|---|---|
-| H1 | Les quatre privilèges Proxmox suffisent pour tout le cycle, suivi des tâches compris | Compléter la liste, ou revoir le § 13 |
-| H2 | L'agent écrit dans `/run/capsulor/`, et l'unité systemd se déclenche une seule fois | Passer à SSH |
-| H3 | Le jeton déposé n'apparaît pas dans les journaux de Proxmox | Passer à SSH |
-| H4 | Un runner d'organisation exécute la tentative visée par `--handle` | Inscription par dépôt |
-| H5 | Le nom du runner, `handle` compris, est accepté et reste inchangé pendant le job | Mettre le `handle` dans la description |
-| H6 | Le délai entre le push et le début du job est acceptable (à mesurer) | Alléger le démarrage de la VM |
-| H7 | Le compte dédié ne voit ni ne modifie rien hors de son organisation | Revoir la portée du § 9 |
-
+| H1 | Les quatre privilèges Proxmox suffisent pour tout le cycle, suivi des tâches compris | **Prouvé.** Exécution dans la VM, instantané, configuration et autre VM refusés (403) |
+| H2 | L'agent écrit dans `/run/capsulor/`, et l'unité systemd se déclenche une seule fois | **Prouvé**, après l'ajout de `pret` (§ 13) |
+| H3 | Le jeton déposé n'apparaît pas dans les journaux de Proxmox | **Prouvé** (`journalctl`, `/var/log`), en clair comme en base64 |
+| H4 | Un runner d'organisation exécute la tentative visée par `--handle` | **Prouvé** : avec deux tentatives en attente, la plus récente a été prise et la plus ancienne est restée dans la file |
+| H5 | Le nom du runner, `handle` compris, est accepté et reste inchangé pendant le job | **Prouvé** |
+| H6 | Le délai entre le push et le début du job est acceptable | **16 s** du retour à l'état propre au début du job, plus 10 s au plus pour un passage |
+| H7 | Le compte dédié ne voit ni ne modifie rien hors de son organisation | Compte, administration et dépôt refusés (403) ; compte membre d'une seule organisation |
 ## 15. Critères d'acceptation de la v1
 
 - [ ] Un push démarre un job sans intervention, et la VM s'éteint à la fin.
@@ -244,7 +244,7 @@ Essais à la main, sur une VM réelle. Un échec modifie cette spécification.
 | N° | Contenu |
 |---|---|
 | 1 | Spécification et module Go |
-| 2 | Décision : cas normal, d'un job en attente à la capsule libre (R1 à R5, R10) |
+| 2 | Décision : cas normal, d'un job en attente à la capsule libre (R1 à R5, R10, R11) |
 | 3 | Décision : pannes et délais (R6, R7, P1 à P5, P8) |
 | 4 | Décision : reprise après redémarrage et nettoyage (P6, P7, § 8) |
 | 5 | Client Forgejo |
@@ -253,4 +253,4 @@ Essais à la main, sur une VM réelle. Un échec modifie cette spécification.
 | 8 | Configuration, journaux, programme |
 | 9 | Corrections issues de l'essai réel |
 
-Les essais du § 14 ont lieu entre les commits 1 et 2.
+Les essais du § 14 précèdent le commit 2.
