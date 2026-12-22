@@ -149,6 +149,8 @@ func TestDecideLaunches(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			test.observation.ForgejoOK = true
+			test.observation.ProxmoxOK = true
 			got := Decide(config, test.observation).Launches
 			if !slices.Equal(got, test.want) {
 				t.Errorf("obtenu %v, attendu %v", got, test.want)
@@ -244,7 +246,7 @@ func TestDecideStops(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			observation := Observation{Attempts: attempts, Capsules: []Capsule{test.capsule}}
+			observation := Observation{ForgejoOK: true, ProxmoxOK: true, Attempts: attempts, Capsules: []Capsule{test.capsule}}
 			got := Decide(config, observation).Stops
 			if !slices.Equal(got, test.want) {
 				t.Errorf("obtenu %v, attendu %v", got, test.want)
@@ -254,7 +256,7 @@ func TestDecideStops(t *testing.T) {
 }
 
 func TestDecideStopsEachCapsule(t *testing.T) {
-	observation := Observation{Capsules: []Capsule{
+	observation := Observation{ForgejoOK: true, ProxmoxOK: true, Capsules: []Capsule{
 		{Name: "capsule-1"},
 		{Name: "capsule-2", PoweredOn: true},
 		{Name: "capsule-3", PoweredOn: true},
@@ -264,8 +266,67 @@ func TestDecideStopsEachCapsule(t *testing.T) {
 		{Capsule: "capsule-3", Reason: NoOccupant},
 	}
 
-	got := Decide(Config{}, observation).Stops
+	got := Decide(Config{MaxJobDuration: time.Hour}, observation).Stops
 	if !slices.Equal(got, want) {
 		t.Errorf("obtenu %v, attendu %v", got, want)
+	}
+}
+
+func TestDecideWithoutAnswer(t *testing.T) {
+	config := Config{
+		Labels:         []string{"docker"},
+		MaxStartup:     3 * time.Minute,
+		MaxWait:        10 * time.Minute,
+		MaxJobDuration: 2 * time.Hour,
+		MaxShutdown:    2 * time.Minute,
+	}
+	waiting := []Attempt{{ID: 1, Handle: "handle-waiting", Status: Waiting, Labels: []string{"docker"}}}
+	free := Capsule{Name: "capsule-1"}
+	noOccupant := Capsule{Name: "capsule-1", PoweredOn: true, Uptime: time.Minute}
+	looksFinished := Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-running", Uptime: time.Hour, SinceFinished: time.Hour}
+	tooLong := Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-running", Uptime: 2 * time.Hour}
+
+	tests := []struct {
+		name        string
+		observation Observation
+		wantStops   []Stop
+	}{
+		{
+			name:        "Forgejo muet : ne rien lancer, même avec une ancienne liste (R7)",
+			observation: Observation{ProxmoxOK: true, Attempts: waiting, Capsules: []Capsule{free}},
+		},
+		{
+			name:        "Forgejo muet, le job semble fini : ne pas arrêter la capsule (R7)",
+			observation: Observation{ProxmoxOK: true, Capsules: []Capsule{looksFinished}},
+		},
+		{
+			name:        "Forgejo muet, occupant inconnu : ne pas arrêter la capsule (R7)",
+			observation: Observation{ProxmoxOK: true, Capsules: []Capsule{noOccupant}},
+		},
+		{
+			name:        "Forgejo muet, capsule allumée depuis 2 heures : l'arrêter quand même (P4)",
+			observation: Observation{ProxmoxOK: true, Capsules: []Capsule{tooLong}},
+			wantStops:   []Stop{{Capsule: "capsule-1", Reason: TooLong}},
+		},
+		{
+			name:        "Proxmox muet : ne rien lancer (R7)",
+			observation: Observation{ForgejoOK: true, Attempts: waiting, Capsules: []Capsule{free}},
+		},
+		{
+			name:        "Proxmox muet : ne rien arrêter (R7)",
+			observation: Observation{ForgejoOK: true, Capsules: []Capsule{tooLong}},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := Decide(config, test.observation)
+			if len(got.Launches) != 0 {
+				t.Errorf("lancements obtenus %v, aucun attendu", got.Launches)
+			}
+			if !slices.Equal(got.Stops, test.wantStops) {
+				t.Errorf("arrêts obtenus %v, attendus %v", got.Stops, test.wantStops)
+			}
+		})
 	}
 }

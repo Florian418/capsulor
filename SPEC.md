@@ -75,7 +75,7 @@ Chaque règle donne au moins un test.
 | R4 | Seuls les jobs dont **tous** les labels figurent dans la configuration sont pris ; un job sans label est ignoré |
 | R5 | Capsulor n'agit que sur les VM de sa configuration, et ne supprime un runner que s'il est éphémère, inscrit dans son organisation et nommé `capsulor-<capsule configurée>-<handle>` ; la suppression se fait par identifiant |
 | R6 | Une capsule allumée sans occupant identifiable est éteinte |
-| R7 | Si Forgejo ou Proxmox ne répond pas, aucune nouvelle capsule n'est lancée ; l'absence de réponse ne vaut jamais « aucun job » |
+| R7 | Si Forgejo ou Proxmox ne répond pas, aucune nouvelle capsule n'est lancée ; l'absence de réponse ne vaut jamais « aucun job ». Sans Forgejo, seule la durée maximale (P4) arrête une capsule ; sans Proxmox, aucune action |
 | R8 | Un jeton n'apparaît ni dans un journal, ni dans un message d'erreur, ni dans une ligne de commande |
 | R9 | L'arrêt d'une capsule par Capsulor est immédiat, sans attendre le système de la VM : son disque sera de toute façon effacé |
 | R10 | Les labels de Capsulor lui sont réservés : si un autre runner de l'organisation porte l'un d'eux, Capsulor le signale et ne prend plus de job |

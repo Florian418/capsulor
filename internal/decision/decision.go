@@ -49,10 +49,13 @@ func (c Capsule) isFree() bool {
 	return !c.PoweredOn && c.Handle == ""
 }
 
-// Observation est l'état lu dans Forgejo et Proxmox au début d'un passage.
+// Observation est l'état lu dans Forgejo et Proxmox au début d'un passage. ForgejoOK et ProxmoxOK
+// disent si chacun a répondu : sans réponse, une liste vide ne veut rien dire.
 type Observation struct {
-	Attempts []Attempt
-	Capsules []Capsule
+	ForgejoOK bool
+	ProxmoxOK bool
+	Attempts  []Attempt
+	Capsules  []Capsule
 }
 
 // Launch (lancement) confie une tentative à une capsule. Il désigne toute la séquence, retour à
@@ -86,8 +89,12 @@ type Decision struct {
 	Stops    []Stop
 }
 
-// Decide choisit les capsules à lancer et celles à arrêter.
+// Decide choisit les capsules à lancer et celles à arrêter. Sans réponse de Proxmox, l'état des capsules
+// est inconnu : ne rien faire.
 func Decide(config Config, observation Observation) Decision {
+	if !observation.ProxmoxOK {
+		return Decision{}
+	}
 	return Decision{
 		Launches: chooseLaunches(config, observation),
 		Stops:    chooseStops(config, observation),
@@ -101,7 +108,7 @@ func chooseStops(config Config, observation Observation) []Stop {
 		if !capsule.PoweredOn {
 			continue
 		}
-		reason := stopReason(config, capsule, observation.Attempts)
+		reason := stopReason(config, capsule, observation)
 		if reason != KeepRunning {
 			stops = append(stops, Stop{Capsule: capsule.Name, Reason: reason})
 		}
@@ -110,15 +117,19 @@ func chooseStops(config Config, observation Observation) []Stop {
 }
 
 // stopReason dit pourquoi arrêter une capsule allumée, ou KeepRunning s'il faut la laisser travailler.
-func stopReason(config Config, capsule Capsule, attempts []Attempt) StopReason {
-	if capsule.Handle == "" {
-		return NoOccupant
-	}
+// Sans réponse de Forgejo, seule la durée maximale compte : l'occupant et l'état du job sont inconnus.
+func stopReason(config Config, capsule Capsule, observation Observation) StopReason {
 	if capsule.Uptime >= config.MaxJobDuration {
 		return TooLong
 	}
+	if !observation.ForgejoOK {
+		return KeepRunning
+	}
+	if capsule.Handle == "" {
+		return NoOccupant
+	}
 
-	switch statusOf(capsule.Handle, attempts) {
+	switch statusOf(capsule.Handle, observation.Attempts) {
 	case Waiting:
 		if capsule.SinceDeposit == 0 && capsule.Uptime >= config.MaxStartup {
 			return StartupFailed
@@ -148,6 +159,9 @@ func statusOf(handle string, attempts []Attempt) AttemptStatus {
 
 // chooseLaunches associe chaque capsule libre à la plus ancienne tentative en attente et pas encore confiée.
 func chooseLaunches(config Config, observation Observation) []Launch {
+	if !observation.ForgejoOK {
+		return nil
+	}
 	queue := waitingQueue(config, observation)
 
 	var launches []Launch
