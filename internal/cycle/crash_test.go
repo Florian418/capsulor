@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -31,6 +32,13 @@ type world struct {
 	runningID string // handle du job en cours dans la VM
 	remaining int    // passages restants avant la fin de ce job
 	jobPasses int    // durée d'un job, en passages
+	used      bool   // la VM a été allumée depuis la dernière remise à neuf
+	hung      bool   // le job est fini, mais la VM ne s'éteint pas
+	silent    bool   // l'agent ne répond pas de tout cet allumage
+
+	faults     faults
+	faultsFrom int            // les pannes commencent quand il reste au plus ce nombre de jobs
+	canceled   map[string]int // nombre d'annulations par handle
 
 	calls      int
 	crashAt    int  // numéro de l'appel qui fait planter Capsulor ; zéro pour jamais
@@ -38,6 +46,26 @@ type world struct {
 }
 
 type crash struct{}
+
+// faults compte les pannes encore à provoquer, une par occasion.
+type faults struct {
+	rollback int // la remise à neuf échoue
+	start    int // l'allumage échoue
+	agent    int // la VM s'allume, mais son agent ne répond pas
+	held     int // le job est retenu : le runner attend sans fin
+	canceled int // le job est annulé pendant que le runner l'attend
+	endless  int // le job ne finit jamais
+	hung     int // la VM reste allumée après le job
+}
+
+// fails dit si la panne doit se produire maintenant, et la décompte.
+func (w *world) fails(remaining *int) bool {
+	if *remaining == 0 || len(w.jobs) > w.faultsFrom {
+		return false
+	}
+	*remaining--
+	return true
+}
 
 // call compte un appel de Capsulor, applique son effet, et fait planter Capsulor au moment choisi.
 func (w *world) call(effect func() error) error {
@@ -89,20 +117,42 @@ func (w *world) State(context.Context, int) (state proxmox.State, err error) {
 }
 
 func (w *world) Rollback(context.Context, int, string) error {
-	return w.call(func() error { w.powerOff(); w.dirty = false; return nil })
+	return w.call(func() error {
+		if w.fails(&w.faults.rollback) {
+			return errors.New("remise à neuf impossible")
+		}
+		w.powerOff()
+		w.dirty, w.used = false, false
+		return nil
+	})
 }
 
 func (w *world) Start(context.Context, int) error {
-	return w.call(func() error { w.on, w.onSince = true, w.clock; return nil })
+	return w.call(func() error {
+		if w.used {
+			w.t.Error("la VM est rallumée sans remise à neuf (R1)")
+		}
+		if w.fails(&w.faults.start) {
+			return errors.New("allumage impossible")
+		}
+		w.on, w.onSince, w.used = true, w.clock, true
+		w.silent = w.fails(&w.faults.agent)
+		return nil
+	})
 }
 
 func (w *world) Stop(context.Context, int) error {
-	return w.call(func() error { w.powerOff(); return nil })
+	return w.call(func() error {
+		// Forgejo marque en échec le job d'une VM coupée.
+		w.jobs = slices.DeleteFunc(w.jobs, func(job decision.Attempt) bool { return job.Handle == w.runningID })
+		w.powerOff()
+		return nil
+	})
 }
 
 func (w *world) WriteFile(_ context.Context, _ int, path, content string) error {
 	return w.call(func() error {
-		if !w.on || w.clock.Sub(w.onSince) < 15*time.Second {
+		if !w.on || w.silent || w.clock.Sub(w.onSince) < 15*time.Second {
 			return errors.New("l'agent ne répond pas")
 		}
 		w.files[path] = content
@@ -111,7 +161,7 @@ func (w *world) WriteFile(_ context.Context, _ int, path, content string) error 
 }
 
 func (w *world) powerOff() {
-	w.on, w.runningID = false, ""
+	w.on, w.runningID, w.hung, w.silent = false, "", false, false
 	w.files = map[string]string{}
 }
 
@@ -132,7 +182,7 @@ func (w *world) runnerID() int64 {
 // tick avance de 10 secondes : la VM commence le job confié, ou le finit et s'éteint.
 func (w *world) tick() {
 	w.clock = w.clock.Add(10 * time.Second)
-	if !w.on || w.files[readyFile] == "" {
+	if !w.on || w.hung || w.files[readyFile] == "" {
 		return
 	}
 	if w.runningID != "" {
@@ -140,8 +190,13 @@ func (w *world) tick() {
 		if w.remaining > 0 {
 			return
 		}
+		hung := w.fails(&w.faults.hung)
 		w.jobs = slices.DeleteFunc(w.jobs, func(job decision.Attempt) bool { return job.Handle == w.runningID })
 		w.removeRunner(w.runnerID())
+		if hung {
+			w.runningID, w.hung = "", true
+			return
+		}
 		w.powerOff()
 		return
 	}
@@ -152,26 +207,39 @@ func (w *world) tick() {
 		w.powerOff()
 		return
 	}
+	if w.fails(&w.faults.held) {
+		w.hung = true
+		return
+	}
+	if w.fails(&w.faults.canceled) {
+		w.canceled[w.jobs[i].Handle]++
+		w.jobs = slices.Delete(w.jobs, i, i+1)
+		w.hung = true
+		return
+	}
 	if w.dirty {
 		w.t.Errorf("%s démarre sur une VM qui n'a pas été remise à neuf (R1)", w.jobs[i].Handle)
 	}
 	w.dirty = true
 	w.runningID = w.jobs[i].Handle
 	w.remaining = w.jobPasses
+	if w.fails(&w.faults.endless) {
+		w.remaining = math.MaxInt
+	}
 	w.jobs[i].Status = decision.Running
 	w.runs[w.runningID]++
 }
 
-// live fait tourner Capsulor pendant 20 minutes simulées ; après un plantage, un nouveau processus repart
+// live fait tourner Capsulor pendant ce nombre de passages de 10 secondes ; après un plantage, un nouveau processus repart
 // sans mémoire.
-func (w *world) live() {
+func (w *world) live(passes int) {
 	start := func() *Cycle {
 		cycle := newTestCycle(w, w, []Capsule{capsule1})
 		cycle.now = func() time.Time { return w.clock }
 		return cycle
 	}
 	cycle := start()
-	for range 120 {
+	for range passes {
 		func() {
 			defer func() {
 				if cause := recover(); cause != nil {
@@ -189,11 +257,13 @@ func (w *world) live() {
 
 func newWorld(t *testing.T) *world {
 	return &world{
-		t:         t,
-		jobPasses: 1,
-		clock:     start,
-		runs:      map[string]int{},
-		files:     map[string]string{},
+		t:          t,
+		jobPasses:  1,
+		clock:      start,
+		runs:       map[string]int{},
+		canceled:   map[string]int{},
+		faultsFrom: 2,
+		files:      map[string]string{},
 		jobs: []decision.Attempt{
 			{ID: 2, Handle: "second", Status: decision.Waiting, Labels: []string{"docker"}},
 			{ID: 1, Handle: "premier", Status: decision.Waiting, Labels: []string{"docker"}},
@@ -203,8 +273,9 @@ func newWorld(t *testing.T) *world {
 
 func (w *world) check() {
 	w.t.Helper()
-	if len(w.jobs) != 0 || w.runs["premier"] != 1 || w.runs["second"] != 1 {
-		w.t.Errorf("chaque job devrait avoir tourné une fois : exécutions %v, restants %v", w.runs, w.jobs)
+	first, second := w.runs["premier"]+w.canceled["premier"], w.runs["second"]+w.canceled["second"]
+	if len(w.jobs) != 0 || first != 1 || second != 1 {
+		w.t.Errorf("chaque job devrait avoir tourné une fois : exécutions %v, annulations %v, restants %v", w.runs, w.canceled, w.jobs)
 	}
 	if w.on {
 		w.t.Error("la VM est restée allumée sans job")
@@ -217,7 +288,7 @@ func (w *world) check() {
 // Capsulor est arrêté brutalement avant ou après chacun de ses appels, l'un après l'autre.
 func TestSurvivesCrashAnywhere(t *testing.T) {
 	reference := newWorld(t)
-	reference.live()
+	reference.live(120)
 	reference.check()
 
 	// Les derniers appels ne font que lire l'état d'une capsule au repos : 200 couvrent les deux jobs.
@@ -227,7 +298,7 @@ func TestSurvivesCrashAnywhere(t *testing.T) {
 			t.Run(fmt.Sprintf("appel %d, après=%t", crashAt, afterwards), func(t *testing.T) {
 				w := newWorld(t)
 				w.crashAt, w.afterwards = crashAt, afterwards
-				w.live()
+				w.live(120)
 				w.check()
 			})
 		}

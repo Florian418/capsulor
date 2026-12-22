@@ -243,7 +243,7 @@ Essais à la main sur une VM réelle, le 22/12/2026 (Forgejo 15.0.14, Runner 13.
 
 - [ ] Un push démarre un job sans intervention, et la VM s'éteint à la fin.
 - [x] Un fichier laissé par un job dans la VM est absent au job suivant. *Essai réel du 22/12/2026, avec contrôle : sans remise à neuf, le fichier est toujours là.*
-- [ ] **Après chacune des pannes P1 à P7, aucun job ne démarre sur une VM qui n'a pas été remise à neuf.**
+- [x] **Après chacune des pannes P1 à P7, aucun job ne démarre sur une VM qui n'a pas été remise à neuf.** *Simulé, chaque panne seule puis avec un arrêt brutal de Capsulor.*
 - [x] Capsulor arrêté brutalement **entre chaque étape du § 4**, puis relancé : ni VM allumée sans job, ni runner orphelin. *Simulé à chaque appel ; essai réel juste après l'allumage.*
 - [x] Deux passages successifs ne lancent pas deux fois la même tentative. *Tests automatiques.*
 - [x] Un runner `capsulor-…` d'une capsule inconnue ou d'une autre portée n'est pas supprimé. *Tests automatiques.*
