@@ -63,7 +63,12 @@ func isOurs(runner Runner, capsules []Capsule) bool {
 	})
 }
 
-// belongsTo compare le nom du runner à celui de la capsule : capsulor-<capsule>-<handle>.
+// belongsTo dit si le nom du runner désigne cette capsule.
 func belongsTo(runner Runner, capsule Capsule) bool {
-	return strings.HasPrefix(runner.Name, "capsulor-"+capsule.Name+"-")
+	return strings.HasPrefix(runner.Name, RunnerPrefix(capsule.Name))
+}
+
+// RunnerPrefix est le début du nom des runners d'une capsule. Le nom complet est capsulor-<capsule>-<handle>.
+func RunnerPrefix(capsuleName string) string {
+	return "capsulor-" + capsuleName + "-"
 }
