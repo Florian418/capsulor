@@ -27,10 +27,11 @@ type Config struct {
 // Attempt (tentative) est une exécution d'un job. Handle l'identifie de façon unique ; Labels reprend
 // le `runs-on` du workflow.
 type Attempt struct {
-	ID     int64
-	Handle string
-	Status AttemptStatus
-	Labels []string
+	ID       int64
+	Handle   string
+	Status   AttemptStatus
+	Labels   []string
+	Failures Failures // démarrages ratés de cette tentative
 }
 
 // Capsule est une VM jetable.
@@ -41,12 +42,13 @@ type Capsule struct {
 	Uptime        time.Duration // temps écoulé depuis l'allumage
 	SinceDeposit  time.Duration // temps écoulé depuis le dépôt du jeton ; zéro avant, ou si Capsulor a redémarré
 	SinceFinished time.Duration // temps écoulé depuis que la tentative n'est plus ni en attente ni en cours ; zéro avant
+	Failures      Failures      // retours à l'état propre ratés sur cette capsule
 }
 
 // isFree dit si la capsule peut recevoir une tentative. Une capsule encore éteinte mais déjà
-// choisie (retour à l'état propre en cours) n'est pas libre.
+// choisie (retour à l'état propre en cours) n'est pas libre, ni celle qui vient d'échouer.
 func (c Capsule) isFree() bool {
-	return !c.PoweredOn && c.Handle == ""
+	return !c.PoweredOn && c.Handle == "" && !c.Failures.mustWait()
 }
 
 // Observation est l'état lu dans Forgejo et Proxmox au début d'un passage. ForgejoOK et ProxmoxOK
@@ -182,11 +184,13 @@ func chooseLaunches(config Config, observation Observation) []Launch {
 
 // waitingQueue (file d'attente) garde les tentatives en attente, destinées à Capsulor et pas encore
 // confiées, de la plus ancienne à la plus récente. Une tentative confiée reste « en attente » pour
-// Forgejo jusqu'à ce que son job commence.
+// Forgejo jusqu'à ce que son job commence. Une tentative qui vient d'échouer laisse passer les suivantes.
 func waitingQueue(config Config, observation Observation) []Attempt {
 	var queue []Attempt
 	for _, attempt := range observation.Attempts {
-		if attempt.Status == Waiting && isForUs(config, attempt) && !isAssigned(attempt, observation.Capsules) {
+		isCandidate := attempt.Status == Waiting && isForUs(config, attempt)
+		isAvailable := !isAssigned(attempt, observation.Capsules) && !attempt.Failures.mustWait()
+		if isCandidate && isAvailable {
 			queue = append(queue, attempt)
 		}
 	}
