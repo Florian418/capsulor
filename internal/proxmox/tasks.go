@@ -46,7 +46,7 @@ func (c *Client) runTask(ctx context.Context, path string) error {
 	defer cancel()
 
 	var upid string
-	if err := c.call(ctx, http.MethodPost, path, &upid); err != nil {
+	if err := c.call(ctx, http.MethodPost, path, nil, &upid); err != nil {
 		return err
 	}
 	if upid == "" {
@@ -58,7 +58,7 @@ func (c *Client) runTask(ctx context.Context, path string) error {
 			Status     string `json:"status"`
 			ExitStatus string `json:"exitstatus"`
 		}
-		if err := c.call(ctx, http.MethodGet, "/tasks/"+url.PathEscape(upid)+"/status", &task); err != nil {
+		if err := c.call(ctx, http.MethodGet, "/tasks/"+url.PathEscape(upid)+"/status", nil, &task); err != nil {
 			return fmt.Errorf("suivi de la tâche : %w", err)
 		}
 		if task.Status == "stopped" {

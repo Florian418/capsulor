@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -53,7 +54,7 @@ func (c *Client) State(ctx context.Context, vmid int) (State, error) {
 		Status string `json:"status"`
 		Uptime *int64 `json:"uptime"` // en secondes ; nil si Proxmox ne le donne pas
 	}
-	if err := c.call(ctx, http.MethodGet, fmt.Sprintf("/qemu/%d/status/current", vmid), &current); err != nil {
+	if err := c.call(ctx, http.MethodGet, fmt.Sprintf("/qemu/%d/status/current", vmid), nil, &current); err != nil {
 		return State{}, fmt.Errorf("état de la VM %d : %w", vmid, err)
 	}
 
@@ -71,12 +72,14 @@ func (c *Client) State(ctx context.Context, vmid int) (State, error) {
 }
 
 // call appelle l'API et range la réponse dans target. Proxmox la place dans un champ « data ».
-func (c *Client) call(ctx context.Context, method, path string, target any) error {
-	request, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, nil)
+// form contient les paramètres à envoyer, nil s'il n'y en a pas ; target est nil si la réponse n'intéresse pas.
+func (c *Client) call(ctx context.Context, method, path string, form url.Values, target any) error {
+	request, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, strings.NewReader(form.Encode()))
 	if err != nil {
 		return err
 	}
 	request.Header.Set("Authorization", "PVEAPIToken="+c.token)
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	response, err := c.http.Do(request)
 	if err != nil {
@@ -84,8 +87,15 @@ func (c *Client) call(ctx context.Context, method, path string, target any) erro
 	}
 	defer response.Body.Close()
 
+	if response.StatusCode != http.StatusOK && form != nil {
+		// Le message de Proxmox pourrait répéter un paramètre, donc un jeton.
+		return fmt.Errorf("réponse inattendue de Proxmox : code %d", response.StatusCode)
+	}
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("réponse inattendue de Proxmox : %s", response.Status)
+	}
+	if target == nil {
+		return nil
 	}
 	return json.NewDecoder(response.Body).Decode(&struct {
 		Data any `json:"data"`
