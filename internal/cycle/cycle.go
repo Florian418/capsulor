@@ -59,6 +59,19 @@ func New(forge Forge, hypervisor Hypervisor, config decision.Config, capsules []
 	}
 }
 
+// Run enchaîne les passages jusqu'à l'annulation de ctx. Le passage en cours va au bout, pour ne pas
+// abandonner un lancement à moitié fait ; les jobs en cours continuent sans Capsulor.
+func (c *Cycle) Run(ctx context.Context, interval time.Duration) {
+	for {
+		c.RunOnce(context.WithoutCancel(ctx))
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(interval):
+		}
+	}
+}
+
 // RunOnce fait un passage complet : observer, se souvenir, décider, agir.
 func (c *Cycle) RunOnce(ctx context.Context) {
 	observation, err := c.observe(ctx)
