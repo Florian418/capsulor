@@ -51,7 +51,7 @@ type job struct {
 // jamais une liste vide.
 func (c *Client) Attempts(ctx context.Context) ([]decision.Attempt, error) {
 	var jobs []job
-	if err := c.get(ctx, "/jobs", &jobs); err != nil {
+	if _, err := c.get(ctx, "/jobs", &jobs); err != nil {
 		return nil, fmt.Errorf("lecture des jobs : %w", err)
 	}
 
@@ -70,22 +70,22 @@ func (c *Client) Attempts(ctx context.Context) ([]decision.Attempt, error) {
 	return attempts, nil
 }
 
-// get lit une adresse de l'API et range la réponse JSON dans target.
-func (c *Client) get(ctx context.Context, path string, target any) error {
+// get lit une adresse de l'API, range la réponse JSON dans target et rend les en-têtes.
+func (c *Client) get(ctx context.Context, path string, target any) (http.Header, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	request.Header.Set("Authorization", "token "+c.token)
 
 	response, err := c.http.Do(request)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer response.Body.Close()
 
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("réponse inattendue de Forgejo : %s", response.Status)
+		return nil, fmt.Errorf("réponse inattendue de Forgejo : %s", response.Status)
 	}
-	return json.NewDecoder(response.Body).Decode(target)
+	return response.Header, json.NewDecoder(response.Body).Decode(target)
 }
