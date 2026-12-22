@@ -18,6 +18,9 @@ type Client struct {
 	baseURL string
 	token   string
 	http    *http.Client
+
+	pollInterval time.Duration // pause entre deux lectures d'une tâche
+	taskTimeout  time.Duration // durée maximale d'une tâche
 }
 
 // New prépare un client. token a la forme utilisateur@domaine!nom=secret ; transport porte les réglages TLS.
@@ -33,6 +36,8 @@ func New(address, node, token string, transport http.RoundTripper) *Client {
 				return http.ErrUseLastResponse
 			},
 		},
+		pollInterval: defaultPollInterval,
+		taskTimeout:  defaultTaskTimeout,
 	}
 }
 
@@ -48,7 +53,7 @@ func (c *Client) State(ctx context.Context, vmid int) (State, error) {
 		Status string `json:"status"`
 		Uptime *int64 `json:"uptime"` // en secondes ; nil si Proxmox ne le donne pas
 	}
-	if err := c.get(ctx, fmt.Sprintf("/qemu/%d/status/current", vmid), &current); err != nil {
+	if err := c.call(ctx, http.MethodGet, fmt.Sprintf("/qemu/%d/status/current", vmid), &current); err != nil {
 		return State{}, fmt.Errorf("état de la VM %d : %w", vmid, err)
 	}
 
@@ -65,9 +70,9 @@ func (c *Client) State(ctx context.Context, vmid int) (State, error) {
 	}
 }
 
-// get lit une adresse de l'API et range la réponse dans target. Proxmox la place dans un champ « data ».
-func (c *Client) get(ctx context.Context, path string, target any) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
+// call appelle l'API et range la réponse dans target. Proxmox la place dans un champ « data ».
+func (c *Client) call(ctx context.Context, method, path string, target any) error {
+	request, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, nil)
 	if err != nil {
 		return err
 	}
