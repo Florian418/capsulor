@@ -29,6 +29,8 @@ type world struct {
 	dirty     bool // un job est passé depuis la dernière remise à neuf
 	files     map[string]string
 	runningID string // handle du job en cours dans la VM
+	remaining int    // passages restants avant la fin de ce job
+	jobPasses int    // durée d'un job, en passages
 
 	calls      int
 	crashAt    int  // numéro de l'appel qui fait planter Capsulor ; zéro pour jamais
@@ -134,6 +136,10 @@ func (w *world) tick() {
 		return
 	}
 	if w.runningID != "" {
+		w.remaining--
+		if w.remaining > 0 {
+			return
+		}
 		w.jobs = slices.DeleteFunc(w.jobs, func(job decision.Attempt) bool { return job.Handle == w.runningID })
 		w.removeRunner(w.runnerID())
 		w.powerOff()
@@ -151,6 +157,7 @@ func (w *world) tick() {
 	}
 	w.dirty = true
 	w.runningID = w.jobs[i].Handle
+	w.remaining = w.jobPasses
 	w.jobs[i].Status = decision.Running
 	w.runs[w.runningID]++
 }
@@ -182,10 +189,11 @@ func (w *world) live() {
 
 func newWorld(t *testing.T) *world {
 	return &world{
-		t:     t,
-		clock: start,
-		runs:  map[string]int{},
-		files: map[string]string{},
+		t:         t,
+		jobPasses: 1,
+		clock:     start,
+		runs:      map[string]int{},
+		files:     map[string]string{},
 		jobs: []decision.Attempt{
 			{ID: 2, Handle: "second", Status: decision.Waiting, Labels: []string{"docker"}},
 			{ID: 1, Handle: "premier", Status: decision.Waiting, Labels: []string{"docker"}},
