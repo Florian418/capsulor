@@ -9,6 +9,8 @@ func TestDecide(t *testing.T) {
 	free := Capsule{Name: "capsule-1", PoweredOn: false}
 	busy := Capsule{Name: "capsule-1", PoweredOn: true}
 	otherFree := Capsule{Name: "capsule-2", PoweredOn: false}
+	holdingOldest := Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-oldest"}
+	preparingOldest := Capsule{Name: "capsule-1", PoweredOn: false, Handle: "handle-oldest"}
 
 	oldest := Attempt{ID: 1, Handle: "handle-oldest", Status: Waiting}
 	newest := Attempt{ID: 2, Handle: "handle-newest", Status: Waiting}
@@ -82,6 +84,30 @@ func TestDecide(t *testing.T) {
 				{Capsule: "capsule-1", Handle: "handle-oldest"},
 				{Capsule: "capsule-2", Handle: "handle-newest"},
 			},
+		},
+		{
+			name: "job confié mais pas encore commencé, autre capsule libre : ne pas le lancer deux fois (R3)",
+			observation: Observation{
+				Capsules: []Capsule{holdingOldest, otherFree},
+				Attempts: []Attempt{oldest},
+			},
+			want: nil,
+		},
+		{
+			name: "le plus ancien est déjà confié : lancer le suivant",
+			observation: Observation{
+				Capsules: []Capsule{holdingOldest, otherFree},
+				Attempts: []Attempt{newest, oldest},
+			},
+			want: []Launch{{Capsule: "capsule-2", Handle: "handle-newest"}},
+		},
+		{
+			name: "capsule encore éteinte mais en préparation : elle n'est pas libre",
+			observation: Observation{
+				Capsules: []Capsule{preparingOldest},
+				Attempts: []Attempt{newest, oldest},
+			},
+			want: nil,
 		},
 	}
 

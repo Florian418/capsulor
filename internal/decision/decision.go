@@ -21,10 +21,18 @@ type Attempt struct {
 	Status AttemptStatus
 }
 
-// Capsule est une VM jetable. Éteinte, elle est libre.
+// Capsule est une VM jetable. Handle est la tentative qui lui est confiée, vide s'il n'y en a pas : il vient
+// du nom du runner, ou du lancement en cours.
 type Capsule struct {
 	Name      string
 	PoweredOn bool
+	Handle    string
+}
+
+// isFree dit si la capsule peut recevoir une tentative. Une capsule encore éteinte mais déjà
+// choisie (retour à l'état propre en cours) n'est pas libre.
+func (c Capsule) isFree() bool {
+	return !c.PoweredOn && c.Handle == ""
 }
 
 // Observation est l'état lu dans Forgejo et Proxmox au début d'un passage.
@@ -40,16 +48,16 @@ type Launch struct {
 	Handle  string
 }
 
-// Decide associe chaque capsule libre à la plus ancienne tentative encore en attente.
+// Decide associe chaque capsule libre à la plus ancienne tentative en attente et pas encore confiée.
 func Decide(observation Observation) []Launch {
-	queue := waitingQueue(observation.Attempts)
+	queue := waitingQueue(observation)
 
 	var launches []Launch
 	for _, capsule := range observation.Capsules {
 		if len(queue) == 0 {
-			break
+			return launches
 		}
-		if capsule.PoweredOn {
+		if !capsule.isFree() {
 			continue
 		}
 
@@ -60,11 +68,13 @@ func Decide(observation Observation) []Launch {
 	return launches
 }
 
-// waitingQueue (file d'attente) garde les tentatives en attente, de la plus ancienne à la plus récente.
-func waitingQueue(attempts []Attempt) []Attempt {
+// waitingQueue (file d'attente) garde les tentatives en attente et pas encore confiées, de la plus
+// ancienne à la plus récente. Une tentative confiée reste « en attente » pour Forgejo jusqu'à ce que
+// son job commence.
+func waitingQueue(observation Observation) []Attempt {
 	var queue []Attempt
-	for _, attempt := range attempts {
-		if attempt.Status == Waiting {
+	for _, attempt := range observation.Attempts {
+		if attempt.Status == Waiting && !isAssigned(attempt, observation.Capsules) {
 			queue = append(queue, attempt)
 		}
 	}
@@ -72,4 +82,11 @@ func waitingQueue(attempts []Attempt) []Attempt {
 		return cmp.Compare(a.ID, b.ID)
 	})
 	return queue
+}
+
+// isAssigned dit si une capsule détient déjà cette tentative.
+func isAssigned(attempt Attempt, capsules []Capsule) bool {
+	return slices.ContainsFunc(capsules, func(capsule Capsule) bool {
+		return capsule.Handle == attempt.Handle
+	})
 }
