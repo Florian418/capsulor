@@ -6,15 +6,18 @@ import (
 )
 
 func TestDecide(t *testing.T) {
+	config := Config{Labels: []string{"docker", "arm"}}
+
 	free := Capsule{Name: "capsule-1", PoweredOn: false}
 	busy := Capsule{Name: "capsule-1", PoweredOn: true}
 	otherFree := Capsule{Name: "capsule-2", PoweredOn: false}
 	holdingOldest := Capsule{Name: "capsule-1", PoweredOn: true, Handle: "handle-oldest"}
 	preparingOldest := Capsule{Name: "capsule-1", PoweredOn: false, Handle: "handle-oldest"}
 
-	oldest := Attempt{ID: 1, Handle: "handle-oldest", Status: Waiting}
-	newest := Attempt{ID: 2, Handle: "handle-newest", Status: Waiting}
-	running := Attempt{ID: 3, Handle: "handle-running", Status: Running}
+	oldest := Attempt{ID: 1, Handle: "handle-oldest", Status: Waiting, Labels: []string{"docker"}}
+	newest := Attempt{ID: 2, Handle: "handle-newest", Status: Waiting, Labels: []string{"docker"}}
+	running := Attempt{ID: 3, Handle: "handle-running", Status: Running, Labels: []string{"docker"}}
+	foreign := Attempt{ID: 0, Handle: "handle-foreign", Status: Waiting, Labels: []string{"windows"}}
 
 	tests := []struct {
 		name        string
@@ -109,11 +112,43 @@ func TestDecide(t *testing.T) {
 			},
 			want: nil,
 		},
+		{
+			name: "label inconnu, même plus ancien : l'ignorer et servir le suivant (R4)",
+			observation: Observation{
+				Capsules: []Capsule{free},
+				Attempts: []Attempt{newest, foreign},
+			},
+			want: []Launch{{Capsule: "capsule-1", Handle: "handle-newest"}},
+		},
+		{
+			name: "un seul des deux labels est connu : ignorer le job (R4)",
+			observation: Observation{
+				Capsules: []Capsule{free},
+				Attempts: []Attempt{{ID: 1, Handle: "h", Status: Waiting, Labels: []string{"docker", "windows"}}},
+			},
+			want: nil,
+		},
+		{
+			name: "les deux labels sont connus : prendre le job (R4)",
+			observation: Observation{
+				Capsules: []Capsule{free},
+				Attempts: []Attempt{{ID: 1, Handle: "h", Status: Waiting, Labels: []string{"arm", "docker"}}},
+			},
+			want: []Launch{{Capsule: "capsule-1", Handle: "h"}},
+		},
+		{
+			name: "aucun label : le job ne nous est pas destiné, l'ignorer (R4)",
+			observation: Observation{
+				Capsules: []Capsule{free},
+				Attempts: []Attempt{{ID: 1, Handle: "h", Status: Waiting}},
+			},
+			want: nil,
+		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := Decide(test.observation)
+			got := Decide(config, test.observation)
 			if !slices.Equal(got, test.want) {
 				t.Errorf("obtenu %v, attendu %v", got, test.want)
 			}

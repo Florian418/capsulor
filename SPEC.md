@@ -71,7 +71,7 @@ Chaque règle donne au moins un test.
 | R1 | Une capsule n'est allumée que si le retour à l'état propre **vient de réussir**, dans la même séquence |
 | R2 | Une capsule reçoit au plus un job entre deux retours à l'état propre |
 | R3 | Une tentative n'est confiée qu'à une seule capsule à la fois |
-| R4 | Seuls les jobs dont **tous** les labels figurent dans la configuration sont pris |
+| R4 | Seuls les jobs dont **tous** les labels figurent dans la configuration sont pris ; un job sans label est ignoré |
 | R5 | Capsulor n'agit que sur les VM de sa configuration, et ne supprime un runner que s'il est éphémère, inscrit dans son organisation et nommé `capsulor-<capsule configurée>-<handle>` ; la suppression se fait par identifiant |
 | R6 | Une capsule allumée sans occupant identifiable est éteinte |
 | R7 | Si Forgejo ou Proxmox ne répond pas, aucune nouvelle capsule n'est lancée ; l'absence de réponse ne vaut jamais « aucun job » |

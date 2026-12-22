@@ -14,11 +14,18 @@ const (
 	Running AttemptStatus = "running"
 )
 
-// Attempt (tentative) est une exécution d'un job. Handle l'identifie de façon unique.
+// Config est la partie de la configuration utile à la décision. Labels : ceux que Capsulor traite.
+type Config struct {
+	Labels []string
+}
+
+// Attempt (tentative) est une exécution d'un job. Handle l'identifie de façon unique ; Labels reprend
+// le `runs-on` du workflow.
 type Attempt struct {
 	ID     int64
 	Handle string
 	Status AttemptStatus
+	Labels []string
 }
 
 // Capsule est une VM jetable. Handle est la tentative qui lui est confiée, vide s'il n'y en a pas : il vient
@@ -49,8 +56,8 @@ type Launch struct {
 }
 
 // Decide associe chaque capsule libre à la plus ancienne tentative en attente et pas encore confiée.
-func Decide(observation Observation) []Launch {
-	queue := waitingQueue(observation)
+func Decide(config Config, observation Observation) []Launch {
+	queue := waitingQueue(config, observation)
 
 	var launches []Launch
 	for _, capsule := range observation.Capsules {
@@ -68,13 +75,13 @@ func Decide(observation Observation) []Launch {
 	return launches
 }
 
-// waitingQueue (file d'attente) garde les tentatives en attente et pas encore confiées, de la plus
-// ancienne à la plus récente. Une tentative confiée reste « en attente » pour Forgejo jusqu'à ce que
+// waitingQueue (file d'attente) garde les tentatives en attente, destinées à Capsulor et pas encore
+// confiées, de la plus ancienne à la plus récente. Une tentative confiée reste « en attente » pour Forgejo jusqu'à ce que
 // son job commence.
-func waitingQueue(observation Observation) []Attempt {
+func waitingQueue(config Config, observation Observation) []Attempt {
 	var queue []Attempt
 	for _, attempt := range observation.Attempts {
-		if attempt.Status == Waiting && !isAssigned(attempt, observation.Capsules) {
+		if attempt.Status == Waiting && isForUs(config, attempt) && !isAssigned(attempt, observation.Capsules) {
 			queue = append(queue, attempt)
 		}
 	}
@@ -89,4 +96,14 @@ func isAssigned(attempt Attempt, capsules []Capsule) bool {
 	return slices.ContainsFunc(capsules, func(capsule Capsule) bool {
 		return capsule.Handle == attempt.Handle
 	})
+}
+
+// isForUs dit si Capsulor traite tous les labels de la tentative. Sans aucun label, la réponse est non.
+func isForUs(config Config, attempt Attempt) bool {
+	for _, label := range attempt.Labels {
+		if !slices.Contains(config.Labels, label) {
+			return false
+		}
+	}
+	return len(attempt.Labels) > 0
 }
