@@ -1,18 +1,20 @@
 # Capsulor — spécification
 
-Version 0.5, 22/12/2026. Statut : relue, essais du § 14 terminés ; aucun code écrit.
+Version 0.6, 22/12/2026. Statut : relue, essais du § 14 terminés, code en cours.
 
 Capsulor donne à chaque job de Forgejo Actions une VM Proxmox remise à neuf, puis l'éteint.
 
 ## 1. Vocabulaire
 
-| Mot | Sens |
-|---|---|
-| Capsule | Une VM Proxmox préparée à l'avance, éteinte entre deux jobs |
-| État propre | Instantané à froid (VM éteinte, sans mémoire) auquel la capsule revient avant chaque job |
-| Tentative | Une exécution d'un job. Forgejo l'identifie par un `handle` ; relancer un job crée une nouvelle tentative |
-| Runner éphémère | Inscription Forgejo valable pour un seul job, avec son jeton |
-| Passage | Un tour de boucle : lire l'état réel, décider, agir |
+| Mot | Dans le code | Sens |
+|---|---|---|
+| Capsule | `Capsule` | Une VM Proxmox préparée à l'avance, éteinte entre deux jobs |
+| État propre | `CleanState` | Instantané à froid (VM éteinte, sans mémoire) auquel la capsule revient avant chaque job |
+| Tentative | `Attempt` | Une exécution d'un job. Forgejo l'identifie par un `handle` ; relancer un job crée une nouvelle tentative |
+| Runner éphémère | `Runner` | Inscription Forgejo valable pour un seul job, avec son jeton |
+| Lancement | `Launch` | Séquence complète : retour à l'état propre, allumage, runner, dépôt |
+| File d'attente | `waitingQueue` | Tentatives en attente, de la plus ancienne à la plus récente |
+| Passage | `Cycle` | Un tour de boucle : lire l'état réel, décider, agir |
 
 ## 2. Périmètre
 
@@ -197,10 +199,12 @@ Une configuration invalide empêche le démarrage. TLS est toujours vérifié ; 
 | `internal/decision` | Reçoit l'état observé et l'heure, renvoie les actions. Aucun appel réseau | Unitaires, une ligne de table par règle et par panne |
 | `internal/forgejo` | Client de l'API Forgejo | Faux serveur HTTP |
 | `internal/proxmox` | Client de l'API Proxmox, attente des tâches | Faux serveur HTTP |
-| `internal/passage` | Boucle : observer, décider, agir | Forgejo et Proxmox simulés en mémoire, horloge simulée |
+| `internal/cycle` | Boucle : observer, décider, agir | Forgejo et Proxmox simulés en mémoire, horloge simulée |
 | `cmd/capsulor` | Configuration, journaux, arrêt propre | Démarrage avec configuration valide et invalide |
 
-Bibliothèque standard de Go uniquement en v1. Tests de mutation envisagés sur `internal/decision` quand la v1 est stable.
+Bibliothèque standard de Go uniquement en v1. Noms du code et des paquets en anglais ; commentaires, noms des cas de test et documentation en français.
+
+Tests de mutation sur `internal/decision` à chaque commit : une erreur introduite volontairement doit faire échouer un test. Une erreur non détectée est corrigée par un test, ou justifiée si elle ne change pas le résultat. Outil envisagé : [Gremlins](https://github.com/go-gremlins/gremlins).
 
 ## 13. Décisions
 
