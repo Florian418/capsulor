@@ -78,7 +78,7 @@ Chaque règle donne au moins un test.
 | R7 | Si Forgejo ou Proxmox ne répond pas, aucune nouvelle capsule n'est lancée ; l'absence de réponse ne vaut jamais « aucun job ». Sans Forgejo, seule la durée maximale (P4) arrête une capsule ; sans Proxmox, aucune action |
 | R8 | Un jeton n'apparaît ni dans un journal, ni dans un message d'erreur, ni dans une ligne de commande |
 | R9 | L'arrêt d'une capsule par Capsulor est immédiat, sans attendre le système de la VM : son disque sera de toute façon effacé |
-| R10 | Les labels de Capsulor lui sont réservés : si un autre runner de l'organisation porte l'un d'eux, Capsulor le signale et ne prend plus de job |
+| R10 | Les labels de Capsulor lui sont réservés : si un autre runner de l'organisation porte l'un d'eux, Capsulor le signale et ne prend plus de job. Contrôle étendu aux runners de toute l'instance ; un runner inscrit sur un seul dépôt n'apparaît pas dans cette liste |
 | R11 | Les tentatives sont servies de la plus ancienne à la plus récente (`id` croissant) : Forgejo les liste dans l'ordre inverse |
 
 ## 6. États d'une capsule
@@ -204,7 +204,7 @@ Une configuration invalide empêche le démarrage. TLS est toujours vérifié ; 
 | `internal/cycle` | Boucle : observer, décider, agir | Forgejo et Proxmox simulés en mémoire, horloge simulée |
 | `cmd/capsulor` | Configuration, journaux, arrêt propre | Démarrage avec configuration valide et invalide |
 
-Bibliothèque standard de Go uniquement en v1. Noms du code et des paquets en anglais ; commentaires, noms des cas de test et documentation en français.
+Bibliothèque standard de Go uniquement en v1. Noms du code et des paquets en anglais ; commentaires, noms des cas de test et documentation en français. Messages de commit en anglais.
 
 Tests de mutation sur `internal/decision` à chaque commit : une erreur introduite volontairement doit faire échouer un test. Une erreur non détectée est corrigée par un test, ou justifiée si elle ne change pas le résultat. Outil : [Gremlins](https://github.com/go-gremlins/gremlins).
 

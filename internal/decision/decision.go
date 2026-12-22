@@ -58,6 +58,7 @@ type Observation struct {
 	ProxmoxOK bool
 	Attempts  []Attempt
 	Capsules  []Capsule
+	Runners   []Runner // tous les runners que Forgejo peut faire travailler pour l'organisation
 }
 
 // Launch (lancement) confie une tentative à une capsule. Il désigne toute la séquence, retour à
@@ -87,8 +88,9 @@ type Stop struct {
 
 // Decision est la réponse complète pour un passage.
 type Decision struct {
-	Launches []Launch
-	Stops    []Stop
+	Launches  []Launch
+	Stops     []Stop
+	Conflicts []string // noms des runners étrangers qui portent un label de Capsulor
 }
 
 // Decide choisit les capsules à lancer et celles à arrêter. Sans réponse de Proxmox, l'état des capsules
@@ -98,8 +100,9 @@ func Decide(config Config, observation Observation) Decision {
 		return Decision{}
 	}
 	return Decision{
-		Launches: chooseLaunches(config, observation),
-		Stops:    chooseStops(config, observation),
+		Launches:  chooseLaunches(config, observation),
+		Stops:     chooseStops(config, observation),
+		Conflicts: findConflicts(config, observation),
 	}
 }
 
@@ -162,6 +165,9 @@ func statusOf(handle string, attempts []Attempt) AttemptStatus {
 // chooseLaunches associe chaque capsule libre à la plus ancienne tentative en attente et pas encore confiée.
 func chooseLaunches(config Config, observation Observation) []Launch {
 	if !observation.ForgejoOK {
+		return nil
+	}
+	if len(findConflicts(config, observation)) > 0 {
 		return nil
 	}
 	queue := waitingQueue(config, observation)
