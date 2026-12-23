@@ -1,6 +1,6 @@
 # Capsulor — spécification
 
-Version 0.7, 22/12/2026. Statut : relue, essais du § 14 terminés, code en cours.
+Version 0.8, 23/12/2026. Statut : v1 en service.
 
 Capsulor donne à chaque job de Forgejo Actions une VM Proxmox remise à neuf, puis l'éteint.
 
@@ -244,10 +244,10 @@ Essais à la main sur une VM réelle, le 22/12/2026 (Forgejo 15.0.14, Runner 13.
 - [x] Un push démarre un job sans intervention, et la VM s'éteint à la fin. *Essai réel du 22/12/2026.*
 - [x] Un fichier laissé par un job dans la VM est absent au job suivant. *Essai réel du 22/12/2026, avec contrôle : sans remise à neuf, le fichier est toujours là.*
 - [x] **Après chacune des pannes P1 à P7, aucun job ne démarre sur une VM qui n'a pas été remise à neuf.** *Simulé, chaque panne seule puis avec un arrêt brutal de Capsulor.*
-- [x] Capsulor arrêté brutalement **entre chaque étape du § 4**, puis relancé : ni VM allumée sans job, ni runner orphelin. *Simulé à chaque appel ; essai réel juste après l'allumage.*
+- [x] Capsulor arrêté brutalement **entre chaque étape du § 4**, puis relancé : ni VM allumée sans job, ni runner orphelin. *Simulé à chaque appel ; essais réels juste après l'allumage et pendant un job.*
 - [x] Deux passages successifs ne lancent pas deux fois la même tentative. *Tests automatiques.*
 - [x] Un runner `capsulor-…` d'une capsule inconnue ou d'une autre portée n'est pas supprimé. *Tests automatiques.*
-- [x] Forgejo ou Proxmox indisponible pendant une heure : aucune action en boucle, reprise normale ensuite. *Simulé, avec des jobs de 10 secondes et de 30 minutes.*
+- [x] Forgejo ou Proxmox indisponible pendant une heure : aucune action en boucle, reprise normale ensuite. *Simulé, avec des jobs de 10 secondes et de 30 minutes ; essai réel du 23/12/2026, Forgejo arrêté 5 minutes.*
 - [x] Aucun jeton dans les journaux de Capsulor. *Tests automatiques.*
 - [x] Une seconde capsule s'ajoute par la configuration seule. *Simulé : deux jobs en même temps ; pas encore essayé avec deux VM réelles.*
 
