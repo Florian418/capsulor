@@ -46,6 +46,9 @@ type Cycle struct {
 	logger     *slog.Logger
 	memory     *memory
 	now        func() time.Time
+
+	silence     silence   // qui se tait depuis le dernier passage
+	silentSince time.Time // début de la panne en cours
 }
 
 // New prépare la boucle pour ces capsules.
@@ -88,9 +91,7 @@ func (c *Cycle) Run(ctx context.Context, interval time.Duration) {
 // RunOnce fait un passage complet : observer, se souvenir, décider, agir.
 func (c *Cycle) RunOnce(ctx context.Context) {
 	observation, err := c.observe(ctx)
-	if err != nil {
-		c.logger.Warn("observation incomplète", "error", err)
-	}
+	c.logSilence(observation, err)
 	for _, end := range c.memory.complete(&observation, c.now()) {
 		c.logEnding(end)
 	}

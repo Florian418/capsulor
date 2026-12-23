@@ -197,7 +197,7 @@ Une configuration invalide empêche le démarrage. TLS est toujours vérifié ; 
 
 ### Journaux
 
-Une ligne JSON par événement (`log/slog`) sur la sortie standard, reprise par le journal de systemd. Un agent peut l'envoyer à Loki ; Capsulor ne dépend ni de l'un ni de l'autre. Chaque décision donne sa raison, avec la capsule et le `handle` dans des champs séparés.
+Une ligne JSON par événement (`log/slog`) sur la sortie standard, reprise par le journal de systemd. Un agent peut l'envoyer à Loki ; Capsulor ne dépend ni de l'un ni de l'autre. Chaque décision donne sa raison, avec la capsule et le `handle` dans des champs séparés. Une panne de Forgejo ou de Proxmox est signalée à son début, quand l'autre se tait ou revient, puis à la fin avec sa durée ; pas à chaque passage.
 
 ## 12. Architecture
 
