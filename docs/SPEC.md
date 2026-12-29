@@ -1,6 +1,6 @@
 # Capsulor — specification
 
-Version 0.9, 2026-12-29. Status: v1 in service. [Version française](SPEC.fr.md).
+Version 0.10, 2026-12-29. Status: v1 in service. [Version française](SPEC.fr.md).
 
 Capsulor gives every Forgejo Actions job a freshly reset Proxmox VM, then powers it off.
 
@@ -169,12 +169,12 @@ Capsulor deposits three files in `/run/capsulor/` (in memory, erased at power-of
 
 1. `token`: the runner's token;
 2. `job.env`: the `uuid` and the `handle`;
-3. `pret`: content ignored, written **last**. Its presence triggers the job. An error on this deposit does not prove that the job has not started: what follows is judged on the state of the VM and of the attempt.
+3. `ready`: content ignored, written **last**. Its presence triggers the job. An error on this deposit does not prove that the job has not started: what follows is judged on the state of the VM and of the attempt.
 
 The VM, configured by Ansible, must:
 
 - have the QEMU agent running and the `/run/capsulor/` directory reserved for root;
-- watch for the **presence** of `pret` with a systemd unit, stop watching as soon as the job is launched, then run `forgejo-runner one-job --handle … --wait`;
+- watch for the **presence** of `ready` with a systemd unit, stop watching as soon as the job is launched, then run `forgejo-runner one-job --handle … --wait`;
 - ignore a second trigger; Forgejo refuses a second job to an ephemeral runner anyway;
 - power off when `one-job` ends, successful or not;
 - contain neither a permanent token nor a `daemon` service in its clean state.
@@ -217,7 +217,7 @@ Mutation tests on `internal/decision` for each commit: an error introduced on pu
 
 | Decision | Reason | Rejected |
 |---|---|---|
-| `pret` file deposited last | The agent creates a file, then writes it: a watched file can be read while empty. The content of `pret` does not matter | Watching `job.env` (`PathChanged`): triggered on creation, trial of 2026-12-22 |
+| `ready` file deposited last | The agent creates a file, then writes it: a watched file can be read while empty. The content of `ready` does not matter | Watching `job.env` (`PathChanged`): triggered on creation, trial of 2026-12-22 |
 | Token deposited by the QEMU agent | No connection from Capsulor to a VM that runs untrusted code, no SSH key to keep | SSH: network flow, private key, and reading output produced by the VM. Execution through the agent: requires `VM.GuestAgent.Unrestricted` |
 | The VM powers itself off at the end of the job | The end of the job is visible without reading the VM; the maximum delay covers a failure | Report sent by the VM |
 | No database | Forgejo and Proxmox already hold the state; a copy can be wrong after a failure | SQLite |
@@ -232,7 +232,7 @@ Manual trials on a real VM, 2026-12-22 (Forgejo 15.0.14, Runner 13.3.0, Proxmox 
 | No. | Hypothesis | Result |
 |---|---|---|
 | H1 | The four Proxmox privileges are enough for the whole cycle, including following tasks | **Proven.** Execution in the VM, snapshot, configuration and other VM refused (403) |
-| H2 | The agent writes in `/run/capsulor/`, and the systemd unit triggers only once | **Proven**, after adding `pret` (§ 13) |
+| H2 | The agent writes in `/run/capsulor/`, and the systemd unit triggers only once | **Proven**, after adding `ready` (§ 13) |
 | H3 | The deposited token does not appear in the Proxmox logs | **Proven** (`journalctl`, `/var/log`), in clear text as well as in base64 |
 | H4 | An organization runner executes the attempt targeted by `--handle` | **Proven**: with two waiting attempts, the newest was taken and the oldest stayed in the queue |
 | H5 | The runner's name, `handle` included, is accepted and does not change during the job | **Proven** |

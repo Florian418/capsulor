@@ -1,6 +1,6 @@
 # Capsulor — spécification
 
-Version 0.9, 29/12/2026. Statut : v1 en service. Traduction française de la [version anglaise](SPEC.md), qui fait référence.
+Version 0.10, 29/12/2026. Statut : v1 en service. Traduction française de la [version anglaise](SPEC.md), qui fait référence.
 
 Capsulor donne à chaque job de Forgejo Actions une VM Proxmox remise à neuf, puis l'éteint.
 
@@ -169,12 +169,12 @@ Capsulor dépose trois fichiers dans `/run/capsulor/` (en mémoire, effacé à l
 
 1. `token` : le jeton du runner ;
 2. `job.env` : l'`uuid` et le `handle` ;
-3. `pret` : contenu ignoré, écrit **en dernier**. Sa présence déclenche le job. Une erreur sur ce dépôt ne prouve pas que le job n'est pas parti : la suite se juge sur l'état de la VM et de la tentative.
+3. `ready` : contenu ignoré, écrit **en dernier**. Sa présence déclenche le job. Une erreur sur ce dépôt ne prouve pas que le job n'est pas parti : la suite se juge sur l'état de la VM et de la tentative.
 
 La VM, configurée par Ansible, doit :
 
 - avoir l'agent QEMU actif et le dossier `/run/capsulor/` réservé à root ;
-- surveiller la **présence** de `pret` par une unité systemd, arrêter la surveillance dès le lancement, puis exécuter `forgejo-runner one-job --handle … --wait` ;
+- surveiller la **présence** de `ready` par une unité systemd, arrêter la surveillance dès le lancement, puis exécuter `forgejo-runner one-job --handle … --wait` ;
 - ignorer un second déclenchement ; Forgejo refuse de toute façon un second job à un runner éphémère ;
 - s'éteindre quand `one-job` se termine, réussi ou non ;
 - ne contenir ni jeton permanent ni service `daemon` dans son état propre.
@@ -217,7 +217,7 @@ Tests de mutation sur `internal/decision` à chaque commit : une erreur introdui
 
 | Décision | Raison | Écarté |
 |---|---|---|
-| Fichier `pret` déposé en dernier | L'agent crée un fichier, puis l'écrit : un fichier surveillé peut être lu vide. Le contenu de `pret` ne compte pas | Surveiller `job.env` (`PathChanged`) : déclenché dès la création, essai du 22/12/2026 |
+| Fichier `ready` déposé en dernier | L'agent crée un fichier, puis l'écrit : un fichier surveillé peut être lu vide. Le contenu de `ready` ne compte pas | Surveiller `job.env` (`PathChanged`) : déclenché dès la création, essai du 22/12/2026 |
 | Dépôt du jeton par l'agent QEMU | Aucune connexion de Capsulor vers une VM qui exécute du code non sûr, aucune clé SSH à garder | SSH : flux réseau, clé privée et lecture de sorties produites par la VM. Exécution par l'agent : exige `VM.GuestAgent.Unrestricted` |
 | La VM s'éteint seule en fin de job | Fin de job visible sans lire la VM ; le délai maximum couvre l'échec | Compte rendu envoyé par la VM |
 | Pas de base de données | Forgejo et Proxmox détiennent déjà l'état ; une copie peut se tromper après une panne | SQLite |
@@ -232,7 +232,7 @@ Essais à la main sur une VM réelle, le 22/12/2026 (Forgejo 15.0.14, Runner 13.
 | N° | Hypothèse | Résultat |
 |---|---|---|
 | H1 | Les quatre privilèges Proxmox suffisent pour tout le cycle, suivi des tâches compris | **Prouvé.** Exécution dans la VM, instantané, configuration et autre VM refusés (403) |
-| H2 | L'agent écrit dans `/run/capsulor/`, et l'unité systemd se déclenche une seule fois | **Prouvé**, après l'ajout de `pret` (§ 13) |
+| H2 | L'agent écrit dans `/run/capsulor/`, et l'unité systemd se déclenche une seule fois | **Prouvé**, après l'ajout de `ready` (§ 13) |
 | H3 | Le jeton déposé n'apparaît pas dans les journaux de Proxmox | **Prouvé** (`journalctl`, `/var/log`), en clair comme en base64 |
 | H4 | Un runner d'organisation exécute la tentative visée par `--handle` | **Prouvé** : avec deux tentatives en attente, la plus récente a été prise et la plus ancienne est restée dans la file |
 | H5 | Le nom du runner, `handle` compris, est accepté et reste inchangé pendant le job | **Prouvé** |

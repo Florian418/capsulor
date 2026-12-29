@@ -85,7 +85,7 @@ Capsulor writes three files to `/run/capsulor/`, in this order:
 |---|---|
 | `token` | The runner token |
 | `job.env` | `CAPSULOR_UUID` and `CAPSULOR_HANDLE` |
-| `pret` | Ignored. Its presence means the other two are complete |
+| `ready` | Ignored. Its presence means the other two are complete |
 
 The VM needs the QEMU agent, a `/run/capsulor/` directory reserved for root, and two systemd units. This is a shortened version of my own units; add your own hardening.
 
@@ -93,7 +93,7 @@ The VM needs the QEMU agent, a `/run/capsulor/` directory reserved for root, and
 
 ```ini
 [Path]
-PathExists=/run/capsulor/pret
+PathExists=/run/capsulor/ready
 
 [Install]
 WantedBy=multi-user.target
@@ -113,7 +113,7 @@ Type=exec
 User=runner
 EnvironmentFile=/run/capsulor/job.env
 LoadCredential=token:/run/capsulor/token
-# "pret" stays in place: without this, the end of the job would trigger another one.
+# "ready" stays in place: without this, the end of the job would trigger another one.
 ExecStartPre=+/usr/bin/systemctl --no-block stop capsulor-job.path
 ExecStart=/usr/local/bin/forgejo-runner one-job -c /etc/forgejo-runner/config.yml --url https://forgejo.example.org --uuid ${CAPSULOR_UUID} --handle ${CAPSULOR_HANDLE} --token-url file:%d/token --label <your-label> --wait
 ```

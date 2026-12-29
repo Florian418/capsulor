@@ -12,7 +12,7 @@ import (
 const (
 	tokenFile = "/run/capsulor/token"
 	jobFile   = "/run/capsulor/job.env"
-	readyFile = "/run/capsulor/pret"
+	readyFile = "/run/capsulor/ready"
 )
 
 // act carries out the decision. A failed action is logged, then reconsidered on the next cycle.

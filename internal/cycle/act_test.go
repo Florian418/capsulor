@@ -21,7 +21,7 @@ const (
 	callStop     = "stop 134"
 	callToken    = `write 134 /run/capsulor/token "secret-a"`
 	callJobEnv   = `write 134 /run/capsulor/job.env "CAPSULOR_UUID=uuid-a\nCAPSULOR_HANDLE=handle-a\n"`
-	callReady    = `write 134 /run/capsulor/pret "1"`
+	callReady    = `write 134 /run/capsulor/ready "1"`
 )
 
 // scene is a hotel with a single room, with "handle-a" waiting at the start.
