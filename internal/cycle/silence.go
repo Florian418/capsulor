@@ -6,14 +6,14 @@ import (
 	"github.com/Florian418/capsulor/internal/decision"
 )
 
-// silence retient qui ne répond plus. Sa valeur zéro : tout le monde répond.
+// silence records who no longer answers. Its zero value: everyone answers.
 type silence struct {
 	forgejo bool
 	proxmox bool
 }
 
-// logSilence signale une panne à son début, quand elle change de forme, puis à son retour. Entre-temps,
-// le même message reviendrait à chaque passage.
+// logSilence reports an outage when it starts, when it changes shape, then when it ends. In between, the
+// same message would come back on every cycle.
 func (c *Cycle) logSilence(observation decision.Observation, err error) {
 	previous := c.silence
 	c.silence = silence{forgejo: !observation.ForgejoOK, proxmox: !observation.ProxmoxOK}
@@ -24,11 +24,11 @@ func (c *Cycle) logSilence(observation decision.Observation, err error) {
 	everyoneAnswers := silence{}
 	if c.silence == everyoneAnswers {
 		duration := c.now().Sub(c.silentSince).Round(time.Second)
-		c.logger.Info("Forgejo et Proxmox répondent de nouveau", "duration", duration.String())
+		c.logger.Info("Forgejo and Proxmox are answering again", "duration", duration.String())
 		return
 	}
 	if previous == everyoneAnswers {
 		c.silentSince = c.now()
 	}
-	c.logger.Warn("observation incomplète : aucun job lancé jusqu'au retour", "error", err)
+	c.logger.Warn("incomplete observation: no job launched until they answer", "error", err)
 }

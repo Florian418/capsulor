@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// Une seconde capsule dans la configuration suffit : les deux jobs tournent en même temps, chacun dans sa
-// VM, même si Capsulor est arrêté brutalement avant ou après n'importe lequel de ses appels.
+// A second capsule in the configuration is enough: both jobs run at the same time, each in its own VM,
+// even if Capsulor is killed before or after any of its calls.
 func TestTwoCapsules(t *testing.T) {
 	run := func(t *testing.T, crashAt int, afterwards bool) *world {
 		w := newWorld(t, capsule1, capsule1Bis)
@@ -19,17 +19,17 @@ func TestTwoCapsules(t *testing.T) {
 
 	reference := run(t, 0, false)
 	if reference.peak != 2 {
-		t.Errorf("%d job(s) en même temps, 2 attendus", reference.peak)
+		t.Errorf("%d job(s) at the same time, want 2", reference.peak)
 	}
 
 	if reference.lastID != 2 {
-		t.Errorf("%d runners créés pour 2 jobs : une capsule a été lancée pour rien", reference.lastID)
+		t.Errorf("%d runners created for 2 jobs: a capsule was launched for nothing", reference.lastID)
 	}
 
 	last := min(reference.calls, 200)
 	for crashAt := 1; crashAt <= last; crashAt++ {
 		for _, afterwards := range []bool{false, true} {
-			t.Run(fmt.Sprintf("appel %d, après=%t", crashAt, afterwards), func(t *testing.T) {
+			t.Run(fmt.Sprintf("call %d, after=%t", crashAt, afterwards), func(t *testing.T) {
 				run(t, crashAt, afterwards)
 			})
 		}

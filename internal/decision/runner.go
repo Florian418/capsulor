@@ -5,17 +5,17 @@ import (
 	"strings"
 )
 
-// Runner est un exécuteur de jobs inscrit dans Forgejo.
+// Runner is a job executor registered in Forgejo.
 type Runner struct {
 	ID             int64
 	Name           string
 	Labels         []string
-	Ephemeral      bool // ne sert que pour un seul job
-	InOrganization bool // inscrit dans l'organisation de Capsulor, et non pour toute l'instance ou un seul dépôt
+	Ephemeral      bool // only valid for a single job
+	InOrganization bool // registered in Capsulor's organization, not for the whole instance or a single repository
 }
 
-// findConflicts donne les runners étrangers qui portent un label réservé à Capsulor. Ils pourraient
-// prendre un job destiné à une capsule.
+// findConflicts returns the foreign runners that have a label reserved for Capsulor. They could take a
+// job meant for a capsule.
 func findConflicts(config Config, observation Observation) []string {
 	var conflicts []string
 	for _, runner := range observation.Runners {
@@ -26,14 +26,14 @@ func findConflicts(config Config, observation Observation) []string {
 	return conflicts
 }
 
-// sharesLabel dit si le runner porte au moins un de ces labels.
+// sharesLabel tells whether the runner has at least one of these labels.
 func sharesLabel(runner Runner, labels []string) bool {
 	return slices.ContainsFunc(runner.Labels, func(label string) bool {
 		return slices.Contains(labels, label)
 	})
 }
 
-// findOrphanRunners donne les runners oubliés : créés par Capsulor, pour une capsule qui ne travaille plus.
+// findOrphanRunners returns the runners created by Capsulor for a capsule that is no longer working.
 func findOrphanRunners(observation Observation) []int64 {
 	if !observation.ForgejoOK {
 		return nil
@@ -48,27 +48,27 @@ func findOrphanRunners(observation Observation) []int64 {
 	return orphans
 }
 
-// isInUse dit si une capsule occupée peut utiliser ce runner. Toutes sont vérifiées : le runner de
-// « capsule-1-bis » semble aussi appartenir à « capsule-1 ».
+// isInUse tells whether an occupied capsule may be using this runner. All are checked: the runner of
+// "capsule-1-bis" also seems to belong to "capsule-1".
 func isInUse(runner Runner, capsules []Capsule) bool {
 	return slices.ContainsFunc(capsules, func(capsule Capsule) bool {
 		return capsule.isOccupied() && belongsTo(runner, capsule)
 	})
 }
 
-// isOurs dit si le runner a été créé pour une de nos capsules.
+// isOurs tells whether the runner was created for one of our capsules.
 func isOurs(runner Runner, capsules []Capsule) bool {
 	return slices.ContainsFunc(capsules, func(capsule Capsule) bool {
 		return belongsTo(runner, capsule)
 	})
 }
 
-// belongsTo dit si le nom du runner désigne cette capsule.
+// belongsTo tells whether the runner's name refers to this capsule.
 func belongsTo(runner Runner, capsule Capsule) bool {
 	return strings.HasPrefix(runner.Name, RunnerPrefix(capsule.Name))
 }
 
-// RunnerPrefix est le début du nom des runners d'une capsule. Le nom complet est capsulor-<capsule>-<handle>.
+// RunnerPrefix is the start of the names of a capsule's runners. The full name is capsulor-<capsule>-<handle>.
 func RunnerPrefix(capsuleName string) string {
 	return "capsulor-" + capsuleName + "-"
 }

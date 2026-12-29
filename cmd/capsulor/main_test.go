@@ -23,14 +23,14 @@ import (
 	"github.com/Florian418/capsulor/internal/decision"
 )
 
-// platform simule Forgejo et Proxmox derrière un même serveur HTTPS, et note les actions reçues.
+// platform simulates Forgejo and Proxmox behind a single HTTPS server, and records the actions received.
 type platform struct {
 	*httptest.Server
 	mutex   sync.Mutex
 	actions []string
 	jobs    string
-	rights  string // réponse sur les droits du jeton Proxmox
-	refuse  string // début des chemins refusés
+	rights  string // answer about the Proxmox token's privileges
+	refuse  string // prefix of the rejected paths
 	created context.CancelFunc
 }
 
@@ -44,17 +44,17 @@ func newPlatform(t *testing.T) *platform {
 func (p *platform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
-	wantToken := "token jeton-forgejo"
+	wantToken := "token secret-forgejo"
 	if strings.HasPrefix(r.URL.Path, "/api2/") {
-		wantToken = "PVEAPIToken=jeton-proxmox"
+		wantToken = "PVEAPIToken=secret-proxmox"
 	}
 	if r.Header.Get("Authorization") != wantToken || p.refuse != "" && strings.HasPrefix(r.URL.Path, p.refuse) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
 
-	const runners = "/api/v1/orgs/mon-organisation/actions/runners"
-	const node = "/api2/json/nodes/mon-noeud"
+	const runners = "/api/v1/orgs/my-organization/actions/runners"
+	const node = "/api2/json/nodes/my-node"
 	if r.Method != http.MethodGet {
 		p.actions = append(p.actions, r.Method+" "+r.URL.Path)
 	}
@@ -66,7 +66,7 @@ func (p *platform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "[]")
 	case "POST " + runners:
 		w.WriteHeader(http.StatusCreated)
-		io.WriteString(w, `{"id": 7, "uuid": "uuid-a", "token": "jeton-runner"}`)
+		io.WriteString(w, `{"id": 7, "uuid": "uuid-a", "token": "secret-runner"}`)
 		p.created()
 	case "GET " + node + "/qemu/134/status/current":
 		io.WriteString(w, `{"data": {"status": "stopped", "uptime": 0}}`)
@@ -79,20 +79,20 @@ func (p *platform) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// files écrit la configuration, les jetons et l'autorité du faux serveur, et rend le chemin de la première.
+// files writes the configuration, the tokens and the fake server's CA, and returns the path of the first.
 func files(t *testing.T, p *platform) string {
 	t.Helper()
 	dir := t.TempDir()
 	path := func(name string) string { return filepath.ToSlash(filepath.Join(dir, name)) }
 	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: p.Certificate().Raw})
 	content := fmt.Sprintf(`{
-		"forgejo": {"url": %q, "organization": "mon-organisation", "token_file": %q, "ca_file": %q},
-		"proxmox": {"url": %q, "node": "mon-noeud", "token_file": %q, "ca_file": %q},
+		"forgejo": {"url": %q, "organization": "my-organization", "token_file": %q, "ca_file": %q},
+		"proxmox": {"url": %q, "node": "my-node", "token_file": %q, "ca_file": %q},
 		"labels": ["docker"],
-		"capsules": [{"name": "capsule-1", "vmid": 134, "snapshot": "propre"}]
+		"capsules": [{"name": "capsule-1", "vmid": 134, "snapshot": "clean"}]
 	}`, p.URL, path("forgejo"), path("ca"), p.URL, path("proxmox"), path("ca"))
 	for name, data := range map[string]string{
-		"config": content, "forgejo": "jeton-forgejo\n", "proxmox": "jeton-proxmox\n", "ca": string(ca),
+		"config": content, "forgejo": "secret-forgejo\n", "proxmox": "secret-proxmox\n", "ca": string(ca),
 	} {
 		if err := os.WriteFile(path(name), []byte(data), 0o600); err != nil {
 			t.Fatal(err)
@@ -109,7 +109,7 @@ func edit(t *testing.T, path, old, new string) {
 	}
 	changed := strings.ReplaceAll(string(content), old, new)
 	if changed == string(content) {
-		t.Fatalf("%q absent de %s", old, path)
+		t.Fatalf("%q not found in %s", old, path)
 	}
 	if err := os.WriteFile(path, []byte(changed), 0o600); err != nil {
 		t.Fatal(err)
@@ -121,33 +121,33 @@ func TestRunLaunchesWaitingJob(t *testing.T) {
 	p.jobs = `[{"id": 1, "handle": "handle-a", "runs_on": ["docker"], "status": "waiting"}]`
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	p.created = cancel // demander l'arrêt dès que la capsule est lancée
+	p.created = cancel // ask for the stop as soon as the capsule is launched
 
 	var output bytes.Buffer
 	if code := run(ctx, []string{"-config", files(t, p)}, &output); code != 0 {
-		t.Errorf("code de sortie %d, attendu 0 :\n%s", code, output.String())
+		t.Errorf("exit code %d, want 0:\n%s", code, output.String())
 	}
 
 	want := []string{
-		"POST /api2/json/nodes/mon-noeud/qemu/134/snapshot/propre/rollback",
-		"POST /api2/json/nodes/mon-noeud/qemu/134/status/start",
-		"POST /api/v1/orgs/mon-organisation/actions/runners",
+		"POST /api2/json/nodes/my-node/qemu/134/snapshot/clean/rollback",
+		"POST /api2/json/nodes/my-node/qemu/134/status/start",
+		"POST /api/v1/orgs/my-organization/actions/runners",
 	}
 	if !slices.Equal(p.actions, want) {
-		t.Errorf("obtenu %q, attendu %q", p.actions, want)
+		t.Errorf("got %q, want %q", p.actions, want)
 	}
 	for line := range strings.Lines(output.String()) {
 		if !json.Valid([]byte(line)) {
-			t.Errorf("ligne de journal qui n'est pas du JSON : %s", line)
+			t.Errorf("log line that is not JSON: %s", line)
 		}
 	}
-	for _, message := range []string{"Capsulor démarre", "capsule lancée", "Capsulor s'arrête"} {
+	for _, message := range []string{"Capsulor starting", "capsule launched", "Capsulor stopping"} {
 		if !strings.Contains(output.String(), message) {
-			t.Errorf("%q manque dans les journaux :\n%s", message, output.String())
+			t.Errorf("%q missing from the logs:\n%s", message, output.String())
 		}
 	}
-	if strings.Contains(output.String(), "jeton-") {
-		t.Errorf("un jeton apparaît dans les journaux :\n%s", output.String())
+	if strings.Contains(output.String(), "secret-") {
+		t.Errorf("a token appears in the logs:\n%s", output.String())
 	}
 }
 
@@ -158,49 +158,49 @@ func TestRunRefusesToStart(t *testing.T) {
 		want   string
 	}{
 		{
-			name:   "configuration invalide",
-			change: func(t *testing.T, _ *platform, path string) { edit(t, path, "mon-noeud", "") },
+			name:   "invalid configuration",
+			change: func(t *testing.T, _ *platform, path string) { edit(t, path, "my-node", "") },
 			want:   "proxmox.node",
 		},
 		{
-			name:   "certificat du serveur signé par une autorité inconnue",
+			name:   "server certificate signed by an unknown CA",
 			change: func(t *testing.T, _ *platform, path string) { removeCA(t, path) },
 			want:   "certificate",
 		},
 		{
-			name: "autorité illisible",
+			name: "unreadable CA",
 			change: func(t *testing.T, _ *platform, path string) {
-				edit(t, filepath.Join(filepath.Dir(path), "ca"), "CERTIFICATE", "AUTRE")
+				edit(t, filepath.Join(filepath.Dir(path), "ca"), "CERTIFICATE", "OTHER")
 			},
-			want: "aucun certificat",
+			want: "no certificate",
 		},
 		{
-			name:   "fichier d'autorité absent",
+			name:   "missing CA file",
 			change: func(t *testing.T, _ *platform, path string) { os.Remove(filepath.Join(filepath.Dir(path), "ca")) },
 			want:   "ca",
 		},
 		{
-			name:   "jeton Forgejo absent",
+			name:   "missing Forgejo token",
 			change: func(t *testing.T, _ *platform, path string) { os.Remove(filepath.Join(filepath.Dir(path), "forgejo")) },
 			want:   "forgejo",
 		},
 		{
-			name:   "jeton Proxmox absent",
+			name:   "missing Proxmox token",
 			change: func(t *testing.T, _ *platform, path string) { os.Remove(filepath.Join(filepath.Dir(path), "proxmox")) },
 			want:   "proxmox",
 		},
 		{
-			name:   "jeton refusé par Forgejo",
+			name:   "token rejected by Forgejo",
 			change: func(_ *testing.T, p *platform, _ string) { p.refuse = "/api/v1/" },
 			want:   "403",
 		},
 		{
-			name:   "droit manquant dans Proxmox",
+			name:   "missing privilege in Proxmox",
 			change: func(_ *testing.T, p *platform, _ string) { p.rights = `{"data": {"/vms/134": {"VM.Audit": 1}}}` },
 			want:   "VM.PowerMgmt",
 		},
 		{
-			name:   "jeton refusé par Proxmox",
+			name:   "token rejected by Proxmox",
 			change: func(_ *testing.T, p *platform, _ string) { p.refuse = "/api2/" },
 			want:   "403",
 		},
@@ -217,22 +217,22 @@ func TestRunRefusesToStart(t *testing.T) {
 			defer cancel()
 			var output bytes.Buffer
 			if code := run(ctx, []string{"-config", path}, &output); code != 1 {
-				t.Errorf("code de sortie %d, attendu 1", code)
+				t.Errorf("exit code %d, want 1", code)
 			}
 			if !strings.Contains(output.String(), test.want) {
-				t.Errorf("%q manque dans l'explication : %s", test.want, output.String())
+				t.Errorf("%q missing from the explanation: %s", test.want, output.String())
 			}
 			if len(p.actions) != 0 {
-				t.Errorf("actions faites malgré le refus : %q", p.actions)
+				t.Errorf("actions taken despite the refusal: %q", p.actions)
 			}
-			if strings.Contains(output.String(), "jeton-") {
-				t.Errorf("un jeton apparaît : %s", output.String())
+			if strings.Contains(output.String(), "secret-") {
+				t.Errorf("a token appears: %s", output.String())
 			}
 		})
 	}
 }
 
-// removeCA retire les deux « ca_file » : seules les autorités du système restent.
+// removeCA removes both "ca_file" fields: only the system CAs remain.
 func removeCA(t *testing.T, path string) {
 	t.Helper()
 	ca := filepath.ToSlash(filepath.Join(filepath.Dir(path), "ca"))
@@ -240,21 +240,21 @@ func removeCA(t *testing.T, path string) {
 }
 
 func TestRunRefusesUnknownOption(t *testing.T) {
-	if code := run(context.Background(), []string{"-inconnue"}, io.Discard); code != 2 {
-		t.Errorf("code de sortie %d, attendu 2", code)
+	if code := run(context.Background(), []string{"-unknown"}, io.Discard); code != 2 {
+		t.Errorf("exit code %d, want 2", code)
 	}
 }
 
 func TestSettings(t *testing.T) {
 	limits, capsules := settings(config.Config{
 		Labels:   []string{"docker", "arm"},
-		Capsules: []config.Capsule{{Name: "capsule-1", VMID: 134, Snapshot: "propre"}, {Name: "capsule-2", VMID: 135, Snapshot: "neuf"}},
+		Capsules: []config.Capsule{{Name: "capsule-1", VMID: 134, Snapshot: "clean"}, {Name: "capsule-2", VMID: 135, Snapshot: "fresh"}},
 		Delays:   config.Delays{Interval: 1, MaxStartup: 2, MaxWait: 3, MaxJobDuration: 4, MaxShutdown: 5},
 	})
 	if want := (decision.Config{Labels: []string{"docker", "arm"}, MaxStartup: 2, MaxWait: 3, MaxJobDuration: 4, MaxShutdown: 5}); !reflect.DeepEqual(limits, want) {
-		t.Errorf("obtenu %+v, attendu %+v", limits, want)
+		t.Errorf("got %+v, want %+v", limits, want)
 	}
-	if want := []cycle.Capsule{{Name: "capsule-1", VMID: 134, Snapshot: "propre"}, {Name: "capsule-2", VMID: 135, Snapshot: "neuf"}}; !slices.Equal(capsules, want) {
-		t.Errorf("obtenu %+v, attendu %+v", capsules, want)
+	if want := []cycle.Capsule{{Name: "capsule-1", VMID: 134, Snapshot: "clean"}, {Name: "capsule-2", VMID: 135, Snapshot: "fresh"}}; !slices.Equal(capsules, want) {
+		t.Errorf("got %+v, want %+v", capsules, want)
 	}
 }

@@ -8,8 +8,8 @@ import (
 	"github.com/Florian418/capsulor/internal/decision"
 )
 
-// observe lit l'état réel. L'observation reste utilisable malgré une erreur : elle dit elle-même si
-// Forgejo ou Proxmox n'a pas répondu, et ne garde rien d'une réponse partielle.
+// observe reads the real state. The observation stays usable despite an error: it tells by itself whether
+// Forgejo or Proxmox did not answer, and keeps nothing from a partial answer.
 func (c *Cycle) observe(ctx context.Context) (decision.Observation, error) {
 	var observation decision.Observation
 
@@ -56,8 +56,8 @@ func (c *Cycle) readCapsules(ctx context.Context, runners []decision.Runner) ([]
 	return capsules, nil
 }
 
-// occupant retrouve la tentative confiée à une capsule, d'après le nom de son runner. S'il y en a
-// plusieurs, le dernier créé compte : les autres sont des restes.
+// occupant finds the attempt handed to a capsule from its runner's name. If there are several, the last
+// one created counts: the others are leftovers.
 func (c *Cycle) occupant(capsule Capsule, runners []decision.Runner) string {
 	var handle string
 	var newest int64
@@ -71,8 +71,8 @@ func (c *Cycle) occupant(capsule Capsule, runners []decision.Runner) string {
 	return handle
 }
 
-// ownerName donne la capsule pour laquelle un runner a été créé, vide s'il n'est pas à nous. Le nom le
-// plus long l'emporte : le runner de « capsule-1-bis » semble aussi appartenir à « capsule-1 ».
+// ownerName returns the capsule a runner was created for, empty if it is not ours. The longest name
+// wins: the runner of "capsule-1-bis" also seems to belong to "capsule-1".
 func (c *Cycle) ownerName(runner decision.Runner) string {
 	var owner string
 	for _, capsule := range c.capsules {

@@ -1,4 +1,4 @@
-// Package decision choisit quoi faire à partir de l'état observé. Il n'appelle ni Forgejo ni Proxmox.
+// Package decision chooses what to do from the observed state. It calls neither Forgejo nor Proxmox.
 package decision
 
 import (
@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// AttemptStatus reprend les valeurs du champ `status` de l'API de Forgejo.
+// AttemptStatus uses the values of the `status` field of the Forgejo API.
 type AttemptStatus string
 
 const (
@@ -15,102 +15,102 @@ const (
 	Running AttemptStatus = "running"
 )
 
-// maxRecoveredCycles est le nombre de passages après lequel une capsule retrouvée allumée, dont le job
-// attend encore, est abandonnée. Un seul ne suffit pas : le job est peut-être sur le point de commencer.
+// maxRecoveredCycles is the number of cycles after which a capsule found powered on, whose job is still
+// waiting, is given up. One is not enough: the job may be about to start.
 const maxRecoveredCycles = 2
 
-// Config est la partie de la configuration utile à la décision.
+// Config is the part of the configuration the decision needs.
 type Config struct {
-	Labels         []string      // labels que Capsulor traite
-	MaxStartup     time.Duration // délai laissé à la VM pour démarrer et recevoir son jeton
-	MaxWait        time.Duration // délai laissé au job pour commencer, après le dépôt du jeton
-	MaxJobDuration time.Duration // durée maximale d'un job, comptée depuis l'allumage
-	MaxShutdown    time.Duration // délai laissé à la VM pour s'éteindre seule après son job
+	Labels         []string      // labels handled by Capsulor
+	MaxStartup     time.Duration // time allowed for the VM to boot and receive its token
+	MaxWait        time.Duration // time allowed for the job to start, once the token is deposited
+	MaxJobDuration time.Duration // maximum duration of a job, counted from power-on
+	MaxShutdown    time.Duration // time allowed for the VM to power off by itself after its job
 }
 
-// Attempt (tentative) est une exécution d'un job. Handle l'identifie de façon unique ; Labels reprend
-// le `runs-on` du workflow.
+// Attempt is one execution of a job. Handle identifies it uniquely; Labels is the workflow's
+// `runs-on`.
 type Attempt struct {
 	ID       int64
 	Handle   string
 	Status   AttemptStatus
 	Labels   []string
-	Failures Failures // démarrages ratés de cette tentative
+	Failures Failures // failed starts of this attempt
 }
 
-// Capsule est une VM jetable. Handle vient du lancement en cours ou, si la capsule est allumée, du nom de
-// son runner. Le runner oublié d'une capsule éteinte ne compte pas : elle est libre.
+// Capsule is a disposable VM. Handle comes from the launch in progress or, if the capsule is powered on,
+// from its runner's name. The orphan runner of a powered-off capsule does not count: the capsule is free.
 type Capsule struct {
 	Name          string
 	PoweredOn     bool
-	Handle        string        // tentative confiée ; vide sinon
-	Uptime        time.Duration // temps écoulé depuis l'allumage
-	SinceDeposit  time.Duration // temps écoulé depuis le dépôt du jeton ; zéro avant, ou si Capsulor a redémarré
-	SinceFinished time.Duration // temps écoulé depuis que la tentative n'est plus ni en attente ni en cours ; zéro avant
-	Failures      Failures      // retours à l'état propre ratés sur cette capsule
+	Handle        string        // attempt handed over; empty otherwise
+	Uptime        time.Duration // time since power-on
+	SinceDeposit  time.Duration // time since the token was deposited; zero before, or if Capsulor restarted
+	SinceFinished time.Duration // time since the attempt stopped being waiting or running; zero before
+	Failures      Failures      // failed rollbacks to the clean state on this capsule
 
-	// RecoveredCycles compte les passages de suite où la tentative est encore en attente, pour une capsule
-	// déjà allumée au démarrage de Capsulor ; zéro si Capsulor l'a lancée lui-même depuis.
+	// RecoveredCycles counts the consecutive cycles in which the attempt is still waiting, for a capsule
+	// already powered on when Capsulor started; zero once Capsulor has launched it itself.
 	RecoveredCycles int
 }
 
-// isOccupied dit si la capsule travaille, ou se prépare à le faire.
+// isOccupied tells whether the capsule is working, or getting ready to.
 func (c Capsule) isOccupied() bool {
 	return c.PoweredOn || c.Handle != ""
 }
 
-// isFree dit si la capsule peut recevoir une tentative. Une capsule encore éteinte mais déjà
-// choisie (retour à l'état propre en cours) n'est pas libre, ni celle qui vient d'échouer.
+// isFree tells whether the capsule can receive an attempt. A capsule still powered off but already
+// chosen (rollback in progress) is not free, nor is one that has just failed.
 func (c Capsule) isFree() bool {
 	return !c.isOccupied() && !c.Failures.mustWait()
 }
 
-// Observation est l'état lu dans Forgejo et Proxmox au début d'un passage. ForgejoOK et ProxmoxOK
-// disent si chacun a répondu : sans réponse, une liste vide ne veut rien dire.
+// Observation is the state read from Forgejo and Proxmox at the start of a cycle. ForgejoOK and ProxmoxOK
+// tell whether each one answered: without an answer, an empty list means nothing.
 type Observation struct {
 	ForgejoOK bool
 	ProxmoxOK bool
 	Attempts  []Attempt
 	Capsules  []Capsule
-	Runners   []Runner // tous les runners que Forgejo peut faire travailler pour l'organisation
+	Runners   []Runner // all the runners Forgejo can use for the organization
 }
 
-// Launch (lancement) confie une tentative à une capsule. Il désigne toute la séquence, retour à
-// l'état propre compris : demander un allumage seul est impossible.
+// Launch hands an attempt to a capsule. It stands for the whole sequence, rollback to the clean state
+// included: asking for a power-on alone is impossible.
 type Launch struct {
 	Capsule string
 	Handle  string
 }
 
-// StopReason (raison de l'arrêt) est destinée aux journaux.
+// StopReason is meant for the logs.
 type StopReason string
 
 const (
 	KeepRunning   StopReason = ""
-	NoOccupant    StopReason = "aucun occupant connu"
-	StartupFailed StopReason = "la VM n'a pas démarré à temps"
-	NeverStarted  StopReason = "le job n'a pas commencé à temps"
-	TooLong       StopReason = "durée maximale dépassée"
-	NotShutDown   StopReason = "job fini, VM restée allumée"
-	Interrupted   StopReason = "lancement interrompu par un redémarrage de Capsulor"
+	NoOccupant    StopReason = "no known occupant"
+	StartupFailed StopReason = "the VM did not boot in time"
+	NeverStarted  StopReason = "the job did not start in time"
+	TooLong       StopReason = "maximum duration exceeded"
+	NotShutDown   StopReason = "job finished, VM still powered on"
+	Interrupted   StopReason = "launch interrupted by a Capsulor restart"
 )
 
-// Stop (arrêt) demande d'éteindre une capsule. Son runner devient alors un runner oublié.
+// Stop asks to power off a capsule. Its runner then becomes an orphan runner.
 type Stop struct {
 	Capsule string
 	Reason  StopReason
 }
 
-// Decision est la réponse complète pour un passage.
+// Decision is the complete answer for one cycle.
 type Decision struct {
 	Launches      []Launch
 	Stops         []Stop
-	Conflicts     []string // noms des runners étrangers qui portent un label de Capsulor
-	OrphanRunners []int64  // identifiants des runners à supprimer : leur capsule ne travaille plus
+	Conflicts     []string // names of the foreign runners that have one of Capsulor's labels
+	OrphanRunners []int64  // IDs of the runners to delete: their capsule is no longer working
 }
 
-// Decide choisit les capsules à lancer, celles à arrêter et les runners à supprimer. Sans réponse de
-// Proxmox, l'état des capsules est inconnu : ne rien faire.
+// Decide chooses the capsules to launch, those to stop and the runners to delete. Without an answer from
+// Proxmox, the state of the capsules is unknown: do nothing.
 func Decide(config Config, observation Observation) Decision {
 	if !observation.ProxmoxOK {
 		return Decision{}
@@ -123,7 +123,7 @@ func Decide(config Config, observation Observation) Decision {
 	}
 }
 
-// chooseStops passe en revue les capsules allumées.
+// chooseStops goes through the powered-on capsules.
 func chooseStops(config Config, observation Observation) []Stop {
 	var stops []Stop
 	for _, capsule := range observation.Capsules {
@@ -138,8 +138,8 @@ func chooseStops(config Config, observation Observation) []Stop {
 	return stops
 }
 
-// stopReason dit pourquoi arrêter une capsule allumée, ou KeepRunning s'il faut la laisser travailler.
-// Sans réponse de Forgejo, seule la durée maximale compte : l'occupant et l'état du job sont inconnus.
+// stopReason tells why to stop a powered-on capsule, or KeepRunning to let it work. Without an answer
+// from Forgejo, only the maximum duration counts: the occupant and the job status are unknown.
 func stopReason(config Config, capsule Capsule, observation Observation) StopReason {
 	if capsule.Uptime >= config.MaxJobDuration {
 		return TooLong
@@ -157,7 +157,7 @@ func stopReason(config Config, capsule Capsule, observation Observation) StopRea
 			return Interrupted
 		}
 		if capsule.RecoveredCycles > 0 {
-			return KeepRunning // moment du dépôt oublié : les deux délais suivants n'ont plus de sens
+			return KeepRunning // deposit time forgotten: the next two delays no longer make sense
 		}
 		if capsule.SinceDeposit == 0 && capsule.Uptime >= config.MaxStartup {
 			return StartupFailed
@@ -175,7 +175,7 @@ func stopReason(config Config, capsule Capsule, observation Observation) StopRea
 	return KeepRunning
 }
 
-// statusOf donne l'état d'une tentative dans la liste de Forgejo, vide si elle n'y figure plus.
+// statusOf returns the status of an attempt in Forgejo's list, empty if it is no longer there.
 func statusOf(handle string, attempts []Attempt) AttemptStatus {
 	for _, attempt := range attempts {
 		if attempt.Handle == handle {
@@ -185,7 +185,7 @@ func statusOf(handle string, attempts []Attempt) AttemptStatus {
 	return ""
 }
 
-// chooseLaunches associe chaque capsule libre à la plus ancienne tentative en attente et pas encore confiée.
+// chooseLaunches pairs each free capsule with the oldest attempt waiting and not handed over yet.
 func chooseLaunches(config Config, observation Observation) []Launch {
 	if !observation.ForgejoOK {
 		return nil
@@ -211,9 +211,9 @@ func chooseLaunches(config Config, observation Observation) []Launch {
 	return launches
 }
 
-// waitingQueue (file d'attente) garde les tentatives en attente, destinées à Capsulor et pas encore
-// confiées, de la plus ancienne à la plus récente. Une tentative confiée reste « en attente » pour
-// Forgejo jusqu'à ce que son job commence. Une tentative qui vient d'échouer laisse passer les suivantes.
+// waitingQueue keeps the attempts that are waiting, meant for Capsulor and not handed over yet, from the
+// oldest to the newest. An attempt handed over stays "waiting" for Forgejo until its job starts. An
+// attempt that has just failed lets the next ones go first.
 func waitingQueue(config Config, observation Observation) []Attempt {
 	var queue []Attempt
 	for _, attempt := range observation.Attempts {
@@ -229,14 +229,14 @@ func waitingQueue(config Config, observation Observation) []Attempt {
 	return queue
 }
 
-// isAssigned dit si une capsule détient déjà cette tentative.
+// isAssigned tells whether a capsule already holds this attempt.
 func isAssigned(attempt Attempt, capsules []Capsule) bool {
 	return slices.ContainsFunc(capsules, func(capsule Capsule) bool {
 		return capsule.Handle == attempt.Handle
 	})
 }
 
-// isForUs dit si Capsulor traite tous les labels de la tentative. Sans aucun label, la réponse est non.
+// isForUs tells whether Capsulor handles all the labels of the attempt. Without any label, it does not.
 func isForUs(config Config, attempt Attempt) bool {
 	for _, label := range attempt.Labels {
 		if !slices.Contains(config.Labels, label) {

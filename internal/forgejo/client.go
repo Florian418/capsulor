@@ -1,4 +1,4 @@
-// Package forgejo lit et modifie les runners et les jobs d'une organisation, par l'API de Forgejo.
+// Package forgejo reads and changes the runners and jobs of an organization through the Forgejo API.
 package forgejo
 
 import (
@@ -14,17 +14,17 @@ import (
 	"github.com/Florian418/capsulor/internal/decision"
 )
 
-// requestTimeout borne chaque appel, réponse comprise : un Forgejo bloqué ne doit pas bloquer Capsulor.
+// requestTimeout limits each call, response included: a stuck Forgejo must not block Capsulor.
 const requestTimeout = 30 * time.Second
 
-// Client parle à une instance de Forgejo, au nom d'une seule organisation.
+// Client talks to a Forgejo instance on behalf of a single organization.
 type Client struct {
 	baseURL string
 	token   string
 	http    *http.Client
 }
 
-// New prépare un client. transport porte les réglages TLS.
+// New prepares a client. transport carries the TLS settings.
 func New(address, organization, token string, transport http.RoundTripper) *Client {
 	return &Client{
 		baseURL: address + "/api/v1/orgs/" + url.PathEscape(organization) + "/actions/runners",
@@ -32,7 +32,7 @@ func New(address, organization, token string, transport http.RoundTripper) *Clie
 		http: &http.Client{
 			Transport: transport,
 			Timeout:   requestTimeout,
-			// Suivre une redirection enverrait le jeton à une autre adresse.
+			// Following a redirect would send the token to another address.
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
@@ -40,7 +40,7 @@ func New(address, organization, token string, transport http.RoundTripper) *Clie
 	}
 }
 
-// job reprend les champs utiles d'une réponse de Forgejo.
+// job holds the useful fields of a Forgejo response.
 type job struct {
 	ID     int64    `json:"id"`
 	Handle string   `json:"handle"`
@@ -48,18 +48,18 @@ type job struct {
 	RunsOn []string `json:"runs_on"`
 }
 
-// Attempts donne les tentatives en attente ou en cours. Une réponse incompréhensible est une erreur,
-// jamais une liste vide.
+// Attempts returns the waiting or running attempts. A response that makes no sense is an error, never an
+// empty list.
 func (c *Client) Attempts(ctx context.Context) ([]decision.Attempt, error) {
 	var jobs []job
 	if _, err := c.get(ctx, "/jobs", &jobs); err != nil {
-		return nil, fmt.Errorf("lecture des jobs : %w", err)
+		return nil, fmt.Errorf("reading jobs: %w", err)
 	}
 
 	var attempts []decision.Attempt
 	for _, job := range jobs {
 		if job.ID == 0 || job.Handle == "" {
-			return nil, errors.New("lecture des jobs : id ou handle absent")
+			return nil, errors.New("reading jobs: missing id or handle")
 		}
 		attempts = append(attempts, decision.Attempt{
 			ID:     job.ID,
@@ -71,7 +71,7 @@ func (c *Client) Attempts(ctx context.Context) ([]decision.Attempt, error) {
 	return attempts, nil
 }
 
-// get lit une adresse de l'API, range la réponse JSON dans target et rend les en-têtes.
+// get reads an API address, stores the JSON response in target and returns the headers.
 func (c *Client) get(ctx context.Context, path string, target any) (http.Header, error) {
 	response, err := c.send(ctx, http.MethodGet, path, nil)
 	if err != nil {
@@ -81,7 +81,7 @@ func (c *Client) get(ctx context.Context, path string, target any) (http.Header,
 	return response.Header, decode(response, http.StatusOK, target)
 }
 
-// send envoie une requête avec le jeton. L'appelant ferme le corps de la réponse.
+// send sends a request with the token. The caller closes the response body.
 func (c *Client) send(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
 	request, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bytes.NewReader(body))
 	if err != nil {
@@ -92,7 +92,7 @@ func (c *Client) send(ctx context.Context, method, path string, body []byte) (*h
 	return c.http.Do(request)
 }
 
-// decode vérifie le code de la réponse, puis range son JSON dans target.
+// decode checks the status code of the response, then stores its JSON in target.
 func decode(response *http.Response, wantStatus int, target any) error {
 	if response.StatusCode != wantStatus {
 		return unexpectedStatus(response)
@@ -101,5 +101,5 @@ func decode(response *http.Response, wantStatus int, target any) error {
 }
 
 func unexpectedStatus(response *http.Response) error {
-	return fmt.Errorf("réponse inattendue de Forgejo : %s", response.Status)
+	return fmt.Errorf("unexpected response from Forgejo: %s", response.Status)
 }

@@ -7,12 +7,12 @@ import (
 	"net/url"
 )
 
-// WriteFile écrit un fichier dans une VM allumée, par son agent. Une erreur ne prouve pas que rien n'a
-// été écrit.
+// WriteFile writes a file in a powered-on VM, through its agent. An error does not prove that nothing was
+// written.
 func (c *Client) WriteFile(ctx context.Context, vmid int, path, content string) error {
 	form := url.Values{"file": {path}, "content": {content}}
 	if err := c.call(ctx, http.MethodPost, fmt.Sprintf("/qemu/%d/agent/file-write", vmid), form, nil); err != nil {
-		return fmt.Errorf("écriture de %s dans la VM %d : %w", path, vmid, err)
+		return fmt.Errorf("writing %s in VM %d: %w", path, vmid, err)
 	}
 	return nil
 }

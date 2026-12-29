@@ -39,7 +39,7 @@ On my hardware, a job starts 16 seconds after the rollback begins, plus up to 10
 - **No answer never means "no jobs".** If Forgejo or Proxmox is down, nothing new is started.
 - **Go standard library only.**
 
-The rules, the failure cases and the rejected options are in [docs/SPEC.md](docs/SPEC.md) (in French).
+The rules, the failure cases and the rejected options are in [docs/SPEC.md](docs/SPEC.md) (also [in French](docs/SPEC.fr.md)).
 
 ## Requirements
 
@@ -164,7 +164,7 @@ Run a **single instance** of Capsulor. Stop it before working on a capsule: it p
 - **Capsulor does not filter the network.** What a job can reach is up to your firewall.
 - One Forgejo organization and one Proxmox node per instance.
 - The host's memory is not checked before starting a capsule.
-- No Prometheus metrics yet. Logs are JSON lines on standard output, with messages in French.
+- No Prometheus metrics yet. Logs are JSON lines on standard output.
 
 ## Tests
 

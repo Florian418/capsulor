@@ -15,19 +15,19 @@ func TestCheck(t *testing.T) {
 		name       string
 		forge      fakeForge
 		hypervisor fakeHypervisor
-		want       []string // morceaux attendus dans l'erreur ; aucun si tout va bien
+		want       []string // parts expected in the error; none if all is well
 	}{
-		{name: "tout va bien", hypervisor: fakeHypervisor{states: bothOff}},
-		{name: "Forgejo muet", forge: fakeForge{runnersErr: errors.New("Forgejo muet")}, hypervisor: fakeHypervisor{states: bothOff}, want: []string{"Forgejo muet"}},
+		{name: "all is well", hypervisor: fakeHypervisor{states: bothOff}},
+		{name: "Forgejo silent", forge: fakeForge{runnersErr: errors.New("Forgejo silent")}, hypervisor: fakeHypervisor{states: bothOff}, want: []string{"Forgejo silent"}},
 		{
-			name:       "droits manquants sur les deux VM : citer les deux",
+			name:       "missing privileges on both VMs: mention both",
 			hypervisor: fakeHypervisor{states: bothOff, denied: map[int]bool{134: true, 135: true}},
-			want:       []string{"droits de la VM 134", "droits de la VM 135"},
+			want:       []string{"privileges of VM 134", "privileges of VM 135"},
 		},
 		{
-			name:       "droits manquants sur la seconde VM seulement",
+			name:       "missing privileges on the second VM only",
 			hypervisor: fakeHypervisor{states: bothOff, denied: map[int]bool{135: true}},
-			want:       []string{"droits de la VM 135"},
+			want:       []string{"privileges of VM 135"},
 		},
 	}
 	for _, test := range tests {
@@ -36,15 +36,15 @@ func TestCheck(t *testing.T) {
 			test.forge.journal, test.hypervisor.journal = log, log
 			err := newTestCycle(&test.forge, &test.hypervisor, []Capsule{capsule1, capsule1Bis}).Check(context.Background())
 			if (err != nil) != (len(test.want) > 0) {
-				t.Errorf("erreur %v, attendu %q", err, test.want)
+				t.Errorf("error %v, want %q", err, test.want)
 			}
 			for _, want := range test.want {
 				if err == nil || !strings.Contains(err.Error(), want) {
-					t.Errorf("%q manque dans l'erreur : %v", want, err)
+					t.Errorf("%q missing from the error: %v", want, err)
 				}
 			}
 			if len(log.calls) != 0 {
-				t.Errorf("le contrôle ne doit rien modifier, obtenu %q", log.calls)
+				t.Errorf("the check must not change anything, got %q", log.calls)
 			}
 		})
 	}

@@ -12,11 +12,11 @@ import (
 
 func TestRunnersRequest(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if want := "/api/v1/orgs/mon-organisation/actions/runners"; r.URL.Path != want {
-			t.Errorf("chemin %s, attendu %s", r.URL.Path, want)
+		if want := "/api/v1/orgs/my-organization/actions/runners"; r.URL.Path != want {
+			t.Errorf("path %s, want %s", r.URL.Path, want)
 		}
 		if got := r.URL.Query().Get("visible"); got != "true" {
-			t.Errorf("visible=%q : les runners de toute l'instance seraient oubliés (R10)", got)
+			t.Errorf("visible=%q: the runners of the whole instance would be missed (R10)", got)
 		}
 		w.Header().Set("X-Total-Count", "0")
 		io.WriteString(w, "[]")
@@ -26,7 +26,7 @@ func TestRunnersRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(got) != 0 {
-		t.Errorf("obtenu %+v, aucun runner attendu", got)
+		t.Errorf("got %+v, want no runner", got)
 	}
 }
 
@@ -36,13 +36,13 @@ func TestRunners(t *testing.T) {
 		io.WriteString(w, `[
 			{"id": 7, "uuid": "u7", "name": "capsulor-capsule-1-handle-a", "labels": ["docker", "arm"], "ephemeral": true, "owner_id": 4, "repo_id": 0, "status": "idle"},
 			{"id": 8, "uuid": "u8", "name": "instance", "labels": ["windows"], "ephemeral": false, "owner_id": 0, "repo_id": 0, "status": "offline"},
-			{"id": 9, "uuid": "u9", "name": "depot", "labels": [], "ephemeral": false, "owner_id": 0, "repo_id": 5, "status": "active"}
+			{"id": 9, "uuid": "u9", "name": "repository", "labels": [], "ephemeral": false, "owner_id": 0, "repo_id": 5, "status": "active"}
 		]`)
 	})
 	want := []decision.Runner{
 		{ID: 7, Name: "capsulor-capsule-1-handle-a", Labels: []string{"docker", "arm"}, Ephemeral: true, InOrganization: true},
 		{ID: 8, Name: "instance", Labels: []string{"windows"}},
-		{ID: 9, Name: "depot", Labels: []string{}},
+		{ID: 9, Name: "repository", Labels: []string{}},
 	}
 
 	got, err := client.Runners(context.Background())
@@ -50,7 +50,7 @@ func TestRunners(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("obtenu %+v, attendu %+v", got, want)
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 
@@ -63,7 +63,7 @@ func TestRunnersReadsEveryPage(t *testing.T) {
 		page := r.URL.Query().Get("page")
 		body, exists := pages[page]
 		if !exists {
-			t.Errorf("page %q demandée pour rien", page)
+			t.Errorf("page %q requested for nothing", page)
 			body = "[]"
 		}
 		w.Header().Set("X-Total-Count", "3")
@@ -79,11 +79,11 @@ func TestRunnersReadsEveryPage(t *testing.T) {
 		got = append(got, runner.ID)
 	}
 	if want := []int64{1, 2, 3}; !reflect.DeepEqual(got, want) {
-		t.Errorf("obtenu %v, attendu %v", got, want)
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
-// Une liste incomplète pourrait cacher un runner étranger (R10) : il faut une erreur.
+// An incomplete list could hide a foreign runner (R10): it must be an error.
 func TestRunnersErrors(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -91,11 +91,11 @@ func TestRunnersErrors(t *testing.T) {
 		total  string
 		body   string
 	}{
-		{name: "accès refusé", status: http.StatusForbidden, total: "0", body: `[]`},
-		{name: "total absent", status: http.StatusOK, body: `[]`},
-		{name: "total illisible", status: http.StatusOK, total: "beaucoup", body: `[]`},
-		{name: "moins de runners que le total annoncé", status: http.StatusOK, total: "2", body: `[]`},
-		{name: "runner sans id", status: http.StatusOK, total: "1", body: `[{"name": "a"}]`},
+		{name: "access denied", status: http.StatusForbidden, total: "0", body: `[]`},
+		{name: "missing total", status: http.StatusOK, body: `[]`},
+		{name: "unreadable total", status: http.StatusOK, total: "many", body: `[]`},
+		{name: "fewer runners than the announced total", status: http.StatusOK, total: "2", body: `[]`},
+		{name: "runner without an id", status: http.StatusOK, total: "1", body: `[{"name": "a"}]`},
 	}
 
 	for _, test := range tests {
@@ -108,7 +108,7 @@ func TestRunnersErrors(t *testing.T) {
 				io.WriteString(w, test.body)
 			})
 			if got, err := client.Runners(context.Background()); err == nil {
-				t.Errorf("aucune erreur, obtenu %+v", got)
+				t.Errorf("no error, got %+v", got)
 			}
 		})
 	}

@@ -1,4 +1,4 @@
-// Package cycle fait tourner Capsulor : observer Forgejo et Proxmox, décider, agir.
+// Package cycle runs Capsulor: observe Forgejo and Proxmox, decide, act.
 package cycle
 
 import (
@@ -12,7 +12,7 @@ import (
 	"github.com/Florian418/capsulor/internal/proxmox"
 )
 
-// Forge est ce dont la boucle a besoin de Forgejo.
+// Forge is what the loop needs from Forgejo.
 type Forge interface {
 	Attempts(ctx context.Context) ([]decision.Attempt, error)
 	Runners(ctx context.Context) ([]decision.Runner, error)
@@ -20,7 +20,7 @@ type Forge interface {
 	DeleteRunner(ctx context.Context, id int64) error
 }
 
-// Hypervisor est ce dont la boucle a besoin de Proxmox.
+// Hypervisor is what the loop needs from Proxmox.
 type Hypervisor interface {
 	CheckPermissions(ctx context.Context, vmid int) error
 	State(ctx context.Context, vmid int) (proxmox.State, error)
@@ -30,14 +30,14 @@ type Hypervisor interface {
 	WriteFile(ctx context.Context, vmid int, path, content string) error
 }
 
-// Capsule désigne une VM jetable et son instantané propre.
+// Capsule is a disposable VM and its clean snapshot.
 type Capsule struct {
 	Name     string
 	VMID     int
 	Snapshot string
 }
 
-// Cycle relie Forgejo, Proxmox et la décision. Ses actions se suivent, sans rien faire en parallèle.
+// Cycle links Forgejo, Proxmox and the decision. Its actions run one after another, never in parallel.
 type Cycle struct {
 	forge      Forge
 	hypervisor Hypervisor
@@ -47,11 +47,11 @@ type Cycle struct {
 	memory     *memory
 	now        func() time.Time
 
-	silence     silence   // qui se tait depuis le dernier passage
-	silentSince time.Time // début de la panne en cours
+	silence     silence   // who has been silent since the last cycle
+	silentSince time.Time // start of the current outage
 }
 
-// New prépare la boucle pour ces capsules.
+// New prepares the loop for these capsules.
 func New(forge Forge, hypervisor Hypervisor, config decision.Config, capsules []Capsule, logger *slog.Logger) *Cycle {
 	return &Cycle{
 		forge:      forge,
@@ -64,8 +64,8 @@ func New(forge Forge, hypervisor Hypervisor, config decision.Config, capsules []
 	}
 }
 
-// Check vérifie, sans rien modifier, que Forgejo et Proxmox répondent, et que le jeton de Proxmox a tous
-// ses droits. Forgejo ne permet pas ce second contrôle.
+// Check verifies, without changing anything, that Forgejo and Proxmox answer, and that the Proxmox token
+// has all its privileges. Forgejo does not allow that second check.
 func (c *Cycle) Check(ctx context.Context) error {
 	_, err := c.observe(ctx)
 	problems := []error{err}
@@ -75,8 +75,8 @@ func (c *Cycle) Check(ctx context.Context) error {
 	return errors.Join(problems...)
 }
 
-// Run enchaîne les passages jusqu'à l'annulation de ctx. Le passage en cours va au bout, pour ne pas
-// abandonner un lancement à moitié fait ; les jobs en cours continuent sans Capsulor.
+// Run repeats cycles until ctx is cancelled. The current cycle runs to its end, so that no launch is
+// left half done; running jobs continue without Capsulor.
 func (c *Cycle) Run(ctx context.Context, interval time.Duration) {
 	for {
 		c.RunOnce(context.WithoutCancel(ctx))
@@ -88,7 +88,7 @@ func (c *Cycle) Run(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// RunOnce fait un passage complet : observer, se souvenir, décider, agir.
+// RunOnce runs one full cycle: observe, remember, decide, act.
 func (c *Cycle) RunOnce(ctx context.Context) {
 	observation, err := c.observe(ctx)
 	c.logSilence(observation, err)
@@ -98,15 +98,15 @@ func (c *Cycle) RunOnce(ctx context.Context) {
 	c.act(ctx, observation, decision.Decide(c.config, observation))
 }
 
-// logEnding note la fin d'une occupation. Capsulor ignore si le job a réussi : Forgejo le sait.
+// logEnding logs the end of an occupancy. Capsulor does not know whether the job succeeded: Forgejo does.
 func (c *Cycle) logEnding(end ending) {
 	logger := c.logger.With("capsule", end.capsule, "handle", end.handle)
 	switch end.status {
 	case decision.Waiting:
-		logger.Warn("capsule éteinte avant le début du job : il sera relancé")
+		logger.Warn("capsule off before the job started: it will be relaunched")
 	case decision.Running:
-		logger.Warn("capsule éteinte, mais Forgejo voit encore le job en cours")
+		logger.Warn("capsule off, but Forgejo still sees the job running")
 	default:
-		logger.Info("job fini, capsule libre")
+		logger.Info("job finished, capsule free")
 	}
 }

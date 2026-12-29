@@ -12,28 +12,28 @@ import (
 	"testing"
 )
 
-const runnerToken = "jeton-du-runner"
+const runnerToken = "secret-of-runner"
 
 func TestCreateRunner(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			t.Errorf("méthode %s, attendu POST", r.Method)
+			t.Errorf("method %s, want POST", r.Method)
 		}
-		if want := "/api/v1/orgs/mon-organisation/actions/runners"; r.URL.Path != want {
-			t.Errorf("chemin %s, attendu %s", r.URL.Path, want)
+		if want := "/api/v1/orgs/my-organization/actions/runners"; r.URL.Path != want {
+			t.Errorf("path %s, want %s", r.URL.Path, want)
 		}
 		if got := r.Header.Get("Authorization"); got != "token "+testToken {
-			t.Errorf("en-tête Authorization %q", got)
+			t.Errorf("Authorization header %q", got)
 		}
 		if got := r.Header.Get("Content-Type"); got != "application/json" {
 			t.Errorf("Content-Type %q", got)
 		}
 		var body map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Errorf("corps illisible : %v", err)
+			t.Errorf("unreadable body: %v", err)
 		}
 		if body["name"] != "capsulor-capsule-1-handle-a" || body["ephemeral"] != true {
-			t.Errorf("corps %v : nom ou ephemeral incorrect", body)
+			t.Errorf("body %v: wrong name or ephemeral", body)
 		}
 		w.WriteHeader(http.StatusCreated)
 		io.WriteString(w, `{"id": 7, "uuid": "uuid-a", "token": "`+runnerToken+`"}`)
@@ -44,7 +44,7 @@ func TestCreateRunner(t *testing.T) {
 		t.Fatal(err)
 	}
 	if want := (Registration{ID: 7, UUID: "uuid-a", Token: runnerToken}); got != want {
-		t.Errorf("inscription différente de celle attendue : id %d, uuid %q", got.ID, got.UUID)
+		t.Errorf("registration differs from the expected one: id %d, uuid %q", got.ID, got.UUID)
 	}
 }
 
@@ -54,11 +54,11 @@ func TestCreateRunnerErrors(t *testing.T) {
 		status int
 		body   string
 	}{
-		{name: "accès refusé", status: http.StatusForbidden, body: `{"id": 7, "uuid": "uuid-a", "token": "jeton-du-runner"}`},
-		{name: "réponse coupée après le jeton", status: http.StatusCreated, body: `{"id": 7, "uuid": "uuid-a", "token": "jeton-du-runner"`},
-		{name: "id absent", status: http.StatusCreated, body: `{"uuid": "uuid-a", "token": "jeton-du-runner"}`},
-		{name: "uuid absent", status: http.StatusCreated, body: `{"id": 7, "token": "jeton-du-runner"}`},
-		{name: "jeton absent", status: http.StatusCreated, body: `{"id": 7, "uuid": "uuid-a"}`},
+		{name: "access denied", status: http.StatusForbidden, body: `{"id": 7, "uuid": "uuid-a", "token": "secret-of-runner"}`},
+		{name: "response truncated after the token", status: http.StatusCreated, body: `{"id": 7, "uuid": "uuid-a", "token": "secret-of-runner"`},
+		{name: "missing id", status: http.StatusCreated, body: `{"uuid": "uuid-a", "token": "secret-of-runner"}`},
+		{name: "missing uuid", status: http.StatusCreated, body: `{"id": 7, "token": "secret-of-runner"}`},
+		{name: "missing token", status: http.StatusCreated, body: `{"id": 7, "uuid": "uuid-a"}`},
 	}
 
 	for _, test := range tests {
@@ -69,29 +69,29 @@ func TestCreateRunnerErrors(t *testing.T) {
 			})
 			_, err := client.CreateRunner(context.Background(), "nom")
 			if err == nil {
-				t.Fatal("aucune erreur")
+				t.Fatal("no error")
 			}
 			if strings.Contains(err.Error(), runnerToken) || strings.Contains(err.Error(), testToken) {
-				t.Errorf("un jeton apparaît dans l'erreur : %v", err)
+				t.Errorf("a token appears in the error: %v", err)
 			}
 		})
 	}
 }
 
-// Écrire l'inscription dans un journal par mégarde ne doit pas révéler le jeton (R8).
+// Logging the registration by mistake must not reveal the token (R8).
 func TestRegistrationHidesToken(t *testing.T) {
 	registration := Registration{ID: 7, UUID: "uuid-a", Token: runnerToken}
 
 	var output bytes.Buffer
-	slog.New(slog.NewJSONHandler(&output, nil)).Info("essai", "runner", registration, "jeton", registration.Token)
-	slog.New(slog.NewTextHandler(&output, nil)).Info("essai", "runner", registration, "jeton", registration.Token)
+	slog.New(slog.NewJSONHandler(&output, nil)).Info("trial", "runner", registration, "token", registration.Token)
+	slog.New(slog.NewTextHandler(&output, nil)).Info("trial", "runner", registration, "token", registration.Token)
 	fmt.Fprintf(&output, "%v %+v %#v %s %q", registration, registration, registration, registration.Token, registration.Token)
 
 	if strings.Contains(output.String(), runnerToken) {
-		t.Errorf("le jeton apparaît : %s", output.String())
+		t.Errorf("the token appears: %s", output.String())
 	}
 	if !strings.Contains(output.String(), "uuid-a") {
-		t.Errorf("le reste de l'inscription devrait rester lisible : %s", output.String())
+		t.Errorf("the rest of the registration should stay readable: %s", output.String())
 	}
 }
 
@@ -101,34 +101,34 @@ func TestDeleteRunner(t *testing.T) {
 		status    int
 		wantError bool
 	}{
-		{name: "supprimé", status: http.StatusNoContent},
-		{name: "déjà disparu : le but est atteint", status: http.StatusNotFound},
-		{name: "accès refusé", status: http.StatusForbidden, wantError: true},
-		{name: "panne de Forgejo", status: http.StatusInternalServerError, wantError: true},
+		{name: "deleted", status: http.StatusNoContent},
+		{name: "already gone: the goal is reached", status: http.StatusNotFound},
+		{name: "access denied", status: http.StatusForbidden, wantError: true},
+		{name: "Forgejo failure", status: http.StatusInternalServerError, wantError: true},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodDelete {
-					t.Errorf("méthode %s, attendu DELETE", r.Method)
+					t.Errorf("method %s, want DELETE", r.Method)
 				}
-				if want := "/api/v1/orgs/mon-organisation/actions/runners/7"; r.URL.Path != want {
-					t.Errorf("chemin %s, attendu %s", r.URL.Path, want)
+				if want := "/api/v1/orgs/my-organization/actions/runners/7"; r.URL.Path != want {
+					t.Errorf("path %s, want %s", r.URL.Path, want)
 				}
 				w.WriteHeader(test.status)
 			})
 			err := client.DeleteRunner(context.Background(), 7)
 			if (err != nil) != test.wantError {
-				t.Errorf("erreur obtenue : %v, erreur attendue : %t", err, test.wantError)
+				t.Errorf("got error: %v, want an error: %t", err, test.wantError)
 			}
 		})
 	}
 }
 
 func TestDeleteRunnerForgejoDown(t *testing.T) {
-	client := New("http://127.0.0.1:0", "mon-organisation", testToken, http.DefaultTransport)
+	client := New("http://127.0.0.1:0", "my-organization", testToken, http.DefaultTransport)
 	if err := client.DeleteRunner(context.Background(), 7); err == nil {
-		t.Error("aucune erreur alors que Forgejo est injoignable")
+		t.Error("no error although Forgejo is unreachable")
 	}
 }

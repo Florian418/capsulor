@@ -23,7 +23,7 @@ func TestRetryDelay(t *testing.T) {
 	for _, test := range tests {
 		got := retryDelay(test.count)
 		if got != test.want {
-			t.Errorf("après %d échec(s) : obtenu %v, attendu %v", test.count, got, test.want)
+			t.Errorf("after %d failure(s): got %v, want %v", test.count, got, test.want)
 		}
 	}
 }
@@ -52,31 +52,31 @@ func TestDecideAfterFailures(t *testing.T) {
 		want     []Launch
 	}{
 		{
-			name:     "la capsule a échoué il y a trop peu de temps : patienter (P1)",
+			name:     "the capsule failed too recently: be patient (P1)",
 			capsules: []Capsule{brokenCapsule},
 			attempts: []Attempt{oldest},
 			want:     nil,
 		},
 		{
-			name:     "la première capsule a échoué, la seconde va bien : prendre la seconde (P1)",
+			name:     "the first capsule failed, the second is fine: use the second (P1)",
 			capsules: []Capsule{brokenCapsule, otherFree},
 			attempts: []Attempt{oldest},
 			want:     []Launch{{Capsule: "capsule-2", Handle: "handle-oldest"}},
 		},
 		{
-			name:     "la capsule a assez attendu : réessayer (P1)",
+			name:     "the capsule has waited long enough: try again (P1)",
 			capsules: []Capsule{repairedCapsule},
 			attempts: []Attempt{oldest},
 			want:     []Launch{{Capsule: "capsule-1", Handle: "handle-oldest"}},
 		},
 		{
-			name:     "la plus ancienne tentative a échoué : servir la suivante sans attendre (P8)",
+			name:     "the oldest attempt failed: serve the next one without waiting (P8)",
 			capsules: []Capsule{free},
 			attempts: []Attempt{newest, failedAttempt},
 			want:     []Launch{{Capsule: "capsule-1", Handle: "handle-newest"}},
 		},
 		{
-			name:     "la tentative a assez attendu : elle retrouve sa place, la première (P8)",
+			name:     "the attempt has waited long enough: it gets its place back, the first (P8)",
 			capsules: []Capsule{free},
 			attempts: []Attempt{newest, retriedAttempt},
 			want:     []Launch{{Capsule: "capsule-1", Handle: "handle-oldest"}},
@@ -88,7 +88,7 @@ func TestDecideAfterFailures(t *testing.T) {
 			observation := Observation{ForgejoOK: true, ProxmoxOK: true, Attempts: test.attempts, Capsules: test.capsules}
 			got := Decide(config, observation).Launches
 			if !slices.Equal(got, test.want) {
-				t.Errorf("obtenu %v, attendu %v", got, test.want)
+				t.Errorf("got %v, want %v", got, test.want)
 			}
 		})
 	}

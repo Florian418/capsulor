@@ -1,4 +1,4 @@
-// Package config lit et vérifie la configuration de Capsulor.
+// Package config reads and validates Capsulor's configuration.
 package config
 
 import (
@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Config est le contenu du fichier de configuration. Les jetons sont dans des fichiers séparés.
+// Config is the content of the configuration file. Tokens live in separate files.
 type Config struct {
 	Forgejo  Forgejo   `json:"forgejo"`
 	Proxmox  Proxmox   `json:"proxmox"`
@@ -23,7 +23,7 @@ type Config struct {
 	Delays   Delays    `json:"delays"`
 }
 
-// Forgejo dit où trouver l'instance. CAFile est facultatif : sans lui, les autorités du système comptent.
+// Forgejo tells where to find the instance. CAFile is optional: without it, the system CAs apply.
 type Forgejo struct {
 	URL          string `json:"url"`
 	Organization string `json:"organization"`
@@ -31,7 +31,7 @@ type Forgejo struct {
 	CAFile       string `json:"ca_file"`
 }
 
-// Proxmox dit où trouver le nœud. CAFile est facultatif : sans lui, les autorités du système comptent.
+// Proxmox tells where to find the node. CAFile is optional: without it, the system CAs apply.
 type Proxmox struct {
 	URL       string `json:"url"`
 	Node      string `json:"node"`
@@ -39,14 +39,14 @@ type Proxmox struct {
 	CAFile    string `json:"ca_file"`
 }
 
-// Capsule est une VM jetable.
+// Capsule is a disposable VM.
 type Capsule struct {
 	Name     string `json:"name"`
 	VMID     int    `json:"vmid"`
 	Snapshot string `json:"snapshot"`
 }
 
-// Delays regroupe les durées. Chacune a une valeur par défaut.
+// Delays groups the durations. Each has a default value.
 type Delays struct {
 	Interval       Duration `json:"interval"`
 	MaxStartup     Duration `json:"max_startup"`
@@ -55,17 +55,17 @@ type Delays struct {
 	MaxShutdown    Duration `json:"max_shutdown"`
 }
 
-// Duration s'écrit « 10s », « 3m » ou « 2h » dans le fichier.
+// Duration is written "10s", "3m" or "2h" in the file.
 type Duration time.Duration
 
-// UnmarshalText lit une durée avec son unité.
+// UnmarshalText reads a duration with its unit.
 func (d *Duration) UnmarshalText(text []byte) error {
 	parsed, err := time.ParseDuration(string(text))
 	*d = Duration(parsed)
 	return err
 }
 
-// Load lit le fichier et refuse toute configuration douteuse, en signalant tous les problèmes à la fois.
+// Load reads the file and rejects any doubtful configuration, reporting every problem at once.
 func Load(path string) (Config, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -81,15 +81,15 @@ func Load(path string) (Config, error) {
 		MaxShutdown:    Duration(2 * time.Minute),
 	}}
 	decoder := json.NewDecoder(file)
-	decoder.DisallowUnknownFields() // une faute de frappe laisserait une valeur par défaut sans prévenir
+	decoder.DisallowUnknownFields() // a typo would silently leave a default value
 	if err := decoder.Decode(&config); err != nil {
-		return Config{}, fmt.Errorf("lecture de %s : %w", path, err)
+		return Config{}, fmt.Errorf("reading %s: %w", path, err)
 	}
 	if _, err := decoder.Token(); err != io.EOF {
-		return Config{}, fmt.Errorf("lecture de %s : texte en trop après la configuration", path)
+		return Config{}, fmt.Errorf("reading %s: extra text after the configuration", path)
 	}
 	if err := config.validate(); err != nil {
-		return Config{}, fmt.Errorf("configuration %s invalide :\n%w", path, err)
+		return Config{}, fmt.Errorf("invalid configuration %s:\n%w", path, err)
 	}
 	return config, nil
 }
@@ -110,62 +110,62 @@ func (c Config) validate() error {
 		positive("delays.max_shutdown", c.Delays.MaxShutdown),
 	}
 	if len(c.Labels) == 0 || slices.Contains(c.Labels, "") {
-		problems = append(problems, errors.New("labels : au moins un label, et aucun vide"))
+		problems = append(problems, errors.New("labels: at least one label, none empty"))
 	}
 	return errors.Join(problems...)
 }
 
-// capsuleName limite les caractères : le nom d'une capsule fait partie du nom de ses runners.
+// capsuleName restricts the characters: a capsule's name is part of its runners' names.
 var capsuleName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 func validateCapsules(capsules []Capsule) error {
 	if len(capsules) == 0 {
-		return errors.New("capsules : au moins une capsule")
+		return errors.New("capsules: at least one capsule")
 	}
 	var problems []error
 	names := map[string]bool{}
 	vmids := map[int]bool{}
 	for _, capsule := range capsules {
 		if !capsuleName.MatchString(capsule.Name) {
-			problems = append(problems, fmt.Errorf("capsules : nom %q refusé, seulement a-z, 0-9 et -", capsule.Name))
+			problems = append(problems, fmt.Errorf("capsules: name %q rejected, only a-z, 0-9 and -", capsule.Name))
 		}
 		if capsule.VMID <= 0 {
-			problems = append(problems, fmt.Errorf("capsules : vmid absent ou invalide pour %q", capsule.Name))
+			problems = append(problems, fmt.Errorf("capsules: missing or invalid vmid for %q", capsule.Name))
 		}
 		if names[capsule.Name] || vmids[capsule.VMID] {
-			problems = append(problems, fmt.Errorf("capsules : %q ou la VM %d apparaît deux fois", capsule.Name, capsule.VMID))
+			problems = append(problems, fmt.Errorf("capsules: %q or VM %d appears twice", capsule.Name, capsule.VMID))
 		}
-		problems = append(problems, required("capsules : snapshot de "+capsule.Name, capsule.Snapshot))
+		problems = append(problems, required("capsules: snapshot of"+capsule.Name, capsule.Snapshot))
 		names[capsule.Name] = true
 		vmids[capsule.VMID] = true
 	}
 	return errors.Join(problems...)
 }
 
-// validateURL exige HTTPS et une adresse seule, comme https://machine:port.
+// validateURL requires HTTPS and a bare address, such as https://host:port.
 func validateURL(field, value string) error {
 	parsed, err := url.Parse(value)
 	if err != nil || parsed.Host == "" || value != "https://"+parsed.Host {
-		return fmt.Errorf("%s : attendu https://machine ou https://machine:port", field)
+		return fmt.Errorf("%s: expected https://host or https://host:port", field)
 	}
 	return nil
 }
 
 func required(field, value string) error {
 	if value == "" {
-		return fmt.Errorf("%s : valeur absente", field)
+		return fmt.Errorf("%s: missing value", field)
 	}
 	return nil
 }
 
 func positive(field string, value Duration) error {
 	if value <= 0 {
-		return fmt.Errorf("%s : durée supérieure à zéro attendue", field)
+		return fmt.Errorf("%s: expected a duration greater than zero", field)
 	}
 	return nil
 }
 
-// ReadToken lit un jeton seul dans son fichier. Les erreurs ne citent jamais son contenu.
+// ReadToken reads a single token from its file. Errors never quote its content.
 func ReadToken(path string) (string, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
@@ -173,7 +173,7 @@ func ReadToken(path string) (string, error) {
 	}
 	words := strings.Fields(string(content))
 	if len(words) != 1 {
-		return "", fmt.Errorf("%s : un jeton seul est attendu, sans espace", path)
+		return "", fmt.Errorf("%s: expected a single token, without spaces", path)
 	}
 	return words[0], nil
 }

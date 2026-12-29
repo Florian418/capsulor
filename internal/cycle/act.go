@@ -8,17 +8,17 @@ import (
 	"github.com/Florian418/capsulor/internal/decision"
 )
 
-// Fichiers attendus par la VM. La présence de readyFile déclenche le job : il est écrit en dernier.
+// Files expected by the VM. The presence of readyFile triggers the job: it is written last.
 const (
 	tokenFile = "/run/capsulor/token"
 	jobFile   = "/run/capsulor/job.env"
 	readyFile = "/run/capsulor/pret"
 )
 
-// act exécute la décision. Une action ratée est notée au journal, puis réexaminée au passage suivant.
+// act carries out the decision. A failed action is logged, then reconsidered on the next cycle.
 func (c *Cycle) act(ctx context.Context, observation decision.Observation, choice decision.Decision) {
 	for _, name := range choice.Conflicts {
-		c.logger.Warn("un autre runner porte nos labels : aucun lancement", "runner", name)
+		c.logger.Warn("another runner has our labels: nothing launched", "runner", name)
 	}
 	for _, stop := range choice.Stops {
 		c.stop(ctx, stop)
@@ -39,54 +39,54 @@ func (c *Cycle) act(ctx context.Context, observation decision.Observation, choic
 	}
 }
 
-// stop éteint une capsule. Son runner, s'il existe encore, est supprimé au passage suivant comme tout
-// runner oublié.
+// stop powers off a capsule. Its runner, if it still exists, is deleted on the next cycle like any
+// orphan runner.
 func (c *Cycle) stop(ctx context.Context, stop decision.Stop) {
 	logger := c.logger.With("capsule", stop.Capsule, "handle", c.memory.handle(stop.Capsule), "reason", stop.Reason)
 	if err := c.hypervisor.Stop(ctx, c.find(stop.Capsule).VMID); err != nil {
-		logger.Error("arrêt de la capsule raté", "error", err)
+		logger.Error("failed to stop the capsule", "error", err)
 		return
 	}
-	logger.Warn("capsule arrêtée")
+	logger.Warn("capsule stopped")
 }
 
 func (c *Cycle) deleteRunner(ctx context.Context, id int64) {
 	if err := c.forge.DeleteRunner(ctx, id); err != nil {
-		c.logger.Error("suppression d'un runner oublié ratée", "runner_id", id, "error", err)
+		c.logger.Error("failed to delete an orphan runner", "runner_id", id, "error", err)
 		return
 	}
-	c.logger.Info("runner oublié supprimé", "runner_id", id)
+	c.logger.Info("orphan runner deleted", "runner_id", id)
 }
 
-// launch remet une capsule à neuf, l'allume et crée son runner. Le jeton est déposé à un passage suivant,
-// quand le système de la VM a démarré. Après un échec, la capsule restée allumée n'a pas d'occupant connu :
-// elle sera arrêtée.
+// launch resets a capsule, powers it on and creates its runner. The token is deposited on a later cycle,
+// once the VM's system has booted. After a failure, a capsule left powered on has no known occupant:
+// it will be stopped.
 func (c *Cycle) launch(ctx context.Context, capsule Capsule, handle string) {
 	logger := c.logger.With("capsule", capsule.Name, "handle", handle)
 	fail := func(step string, err error) {
 		c.memory.capsuleFailed(capsule.Name, c.now())
-		logger.Error("lancement raté", "step", step, "error", err)
+		logger.Error("launch failed", "step", step, "error", err)
 	}
 
 	if err := c.hypervisor.Rollback(ctx, capsule.VMID, capsule.Snapshot); err != nil {
-		fail("retour à l'état propre", err)
+		fail("rollback to the clean state", err)
 		return
 	}
 	if err := c.hypervisor.Start(ctx, capsule.VMID); err != nil {
-		fail("allumage", err)
+		fail("power-on", err)
 		return
 	}
 	registration, err := c.forge.CreateRunner(ctx, decision.RunnerPrefix(capsule.Name)+handle)
 	if err != nil {
-		fail("création du runner", err)
+		fail("runner creation", err)
 		return
 	}
 	c.memory.launched(capsule.Name, handle, registration)
-	logger.Info("capsule lancée")
+	logger.Info("capsule launched")
 }
 
-// deposit confie le jeton et le job à une capsule allumée. Tant que son agent ne répond pas, l'essai
-// recommence au passage suivant.
+// deposit hands the token and the job to a powered-on capsule. As long as its agent does not answer,
+// it is tried again on the next cycle.
 func (c *Cycle) deposit(ctx context.Context, capsule Capsule) {
 	handle := c.memory.handle(capsule.Name)
 	registration := c.memory.registration(capsule.Name)
@@ -94,22 +94,22 @@ func (c *Cycle) deposit(ctx context.Context, capsule Capsule) {
 
 	job := fmt.Sprintf("CAPSULOR_UUID=%s\nCAPSULOR_HANDLE=%s\n", registration.UUID, handle)
 	if err := c.hypervisor.WriteFile(ctx, capsule.VMID, tokenFile, string(registration.Token)); err != nil {
-		logger.Info("la capsule n'est pas encore prête", "error", err)
+		logger.Info("the capsule is not ready yet", "error", err)
 		return
 	}
 	if err := c.hypervisor.WriteFile(ctx, capsule.VMID, jobFile, job); err != nil {
-		logger.Info("la capsule n'est pas encore prête", "error", err)
+		logger.Info("the capsule is not ready yet", "error", err)
 		return
 	}
-	// Le job part dès que ce fichier existe : une erreur ne prouve pas qu'il n'est pas parti.
+	// The job starts as soon as this file exists: an error does not prove that it has not started.
 	if err := c.hypervisor.WriteFile(ctx, capsule.VMID, readyFile, "1"); err != nil {
-		logger.Warn("job peut-être déjà parti", "error", err)
+		logger.Warn("the job may have already started", "error", err)
 	}
 	c.memory.deposited(capsule.Name, c.now())
-	logger.Info("job confié à la capsule")
+	logger.Info("job handed to the capsule")
 }
 
-// find retrouve une capsule de la configuration. La décision ne nomme que celles-là.
+// find looks up a capsule in the configuration. The decision names no others.
 func (c *Cycle) find(name string) Capsule {
 	i := slices.IndexFunc(c.capsules, func(capsule Capsule) bool { return capsule.Name == name })
 	return c.capsules[i]

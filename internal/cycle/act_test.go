@@ -15,16 +15,16 @@ import (
 )
 
 const (
-	callRollback = "remettre à neuf 134 propre"
-	callStart    = "allumer 134"
-	callCreate   = "créer capsulor-capsule-1-handle-a"
-	callStop     = "éteindre 134"
-	callToken    = `écrire 134 /run/capsulor/token "jeton-a"`
-	callJobEnv   = `écrire 134 /run/capsulor/job.env "CAPSULOR_UUID=uuid-a\nCAPSULOR_HANDLE=handle-a\n"`
-	callReady    = `écrire 134 /run/capsulor/pret "1"`
+	callRollback = "roll back 134 clean"
+	callStart    = "start 134"
+	callCreate   = "create capsulor-capsule-1-handle-a"
+	callStop     = "stop 134"
+	callToken    = `write 134 /run/capsulor/token "secret-a"`
+	callJobEnv   = `write 134 /run/capsulor/job.env "CAPSULOR_UUID=uuid-a\nCAPSULOR_HANDLE=handle-a\n"`
+	callReady    = `write 134 /run/capsulor/pret "1"`
 )
 
-// scene est un hôtel d'une chambre, avec « handle-a » en attente au départ.
+// scene is a hotel with a single room, with "handle-a" waiting at the start.
 type scene struct {
 	*testing.T
 	cycle      *Cycle
@@ -54,14 +54,14 @@ func (s *scene) power(on bool, uptime time.Duration) {
 	s.hypervisor.states[134] = proxmox.State{PoweredOn: on, Uptime: uptime}
 }
 
-// pass fait un passage à cette heure, et vérifie les actions demandées dans l'ordre.
+// pass runs one cycle at this time, and checks the actions requested, in order.
 func (s *scene) pass(after time.Duration, want ...string) {
 	s.Helper()
 	s.journal.calls = nil
 	s.cycle.now = func() time.Time { return start.Add(after) }
 	s.cycle.RunOnce(context.Background())
 	if !slices.Equal(s.journal.calls, want) {
-		s.Errorf("après %v : obtenu %q, attendu %q", after, s.journal.calls, want)
+		s.Errorf("after %v: got %q, want %q", after, s.journal.calls, want)
 	}
 }
 
@@ -72,7 +72,7 @@ func TestRunOnceNormalJob(t *testing.T) {
 	s.power(true, 10*time.Second)
 	s.forge.runners = []decision.Runner{ourRunner(7, "capsulor-capsule-1-handle-a")}
 	s.pass(10*time.Second, callToken, callJobEnv, callReady)
-	s.pass(20 * time.Second) // jeton déposé une seule fois
+	s.pass(20 * time.Second) // token deposited only once
 
 	s.job(decision.Running)
 	s.pass(30 * time.Second)
@@ -103,7 +103,7 @@ func TestRunOnceReadyErrorMayMeanStarted(t *testing.T) {
 	s.pass(0, callRollback, callStart, callCreate)
 	s.power(true, 10*time.Second)
 	s.pass(10*time.Second, callToken, callJobEnv, callReady)
-	s.pass(20 * time.Second) // le job est peut-être parti : ne rien redéposer
+	s.pass(20 * time.Second) // the job may have started: deposit nothing again
 }
 
 func TestRunOnceStopsInsteadOfDepositing(t *testing.T) {
@@ -113,16 +113,16 @@ func TestRunOnceStopsInsteadOfDepositing(t *testing.T) {
 	s.pass(3*time.Minute, callStop)
 }
 
-// Un lancement raté s'arrête à l'étape en échec, et la capsule attend avant l'essai suivant.
+// A failed launch stops at the failing step, and the capsule waits before the next try.
 func TestRunOnceLaunchFails(t *testing.T) {
 	tests := []struct {
 		name    string
 		failing string
 		want    []string
 	}{
-		{name: "remise à neuf ratée : ne pas allumer (R1, P1)", failing: callRollback, want: []string{callRollback}},
-		{name: "allumage raté : ne pas créer de runner", failing: callStart, want: []string{callRollback, callStart}},
-		{name: "création du runner ratée", failing: callCreate, want: []string{callRollback, callStart, callCreate}},
+		{name: "failed reset: do not power on (R1, P1)", failing: callRollback, want: []string{callRollback}},
+		{name: "failed power-on: do not create a runner", failing: callStart, want: []string{callRollback, callStart}},
+		{name: "failed runner creation", failing: callCreate, want: []string{callRollback, callStart, callCreate}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -138,30 +138,30 @@ func TestRunOnceStopsForgottenCapsule(t *testing.T) {
 	s := newScene(t, callStop)
 	s.power(true, time.Minute)
 	s.pass(0, callStop)
-	s.pass(10*time.Second, callStop) // l'arrêt a échoué : réessayer
+	s.pass(10*time.Second, callStop) // the stop failed: try again
 }
 
 func TestRunOnceAfterRestart(t *testing.T) {
 	s := newScene(t)
 	s.power(true, time.Minute)
 	s.forge.runners = []decision.Runner{ourRunner(7, "capsulor-capsule-1-handle-a")}
-	s.pass(0) // jeton perdu avec l'ancien processus : ne rien déposer
+	s.pass(0) // token lost with the old process: deposit nothing
 	s.pass(10*time.Second, callStop)
 
 	s.power(false, 0)
-	s.pass(20*time.Second, "supprimer 7", callRollback, callStart, callCreate)
+	s.pass(20*time.Second, "delete 7", callRollback, callStart, callCreate)
 }
 
 func TestRunOnceCapsuleOffWhileForgejoSilent(t *testing.T) {
 	s := newScene(t)
 	s.pass(0, callRollback, callStart, callCreate)
-	s.forge.attemptsErr = errors.New("Forgejo muet")
-	s.pass(10 * time.Second) // VM éteinte : rien à y déposer
+	s.forge.attemptsErr = errors.New("Forgejo silent")
+	s.pass(10 * time.Second) // VM off: nothing to deposit
 }
 func TestRunOnceCleansBeforeLaunching(t *testing.T) {
-	s := newScene(t, "supprimer 5")
-	s.forge.runners = []decision.Runner{ourRunner(5, "capsulor-capsule-1-ancien"), ourRunner(6, "capsulor-capsule-1-autre")}
-	s.pass(0, "supprimer 5", "supprimer 6", callRollback, callStart, callCreate)
+	s := newScene(t, "delete 5")
+	s.forge.runners = []decision.Runner{ourRunner(5, "capsulor-capsule-1-old"), ourRunner(6, "capsulor-capsule-1-other")}
+	s.pass(0, "delete 5", "delete 6", callRollback, callStart, callCreate)
 }
 
 func TestRunOnceLogs(t *testing.T) {
@@ -174,30 +174,30 @@ func TestRunOnceLogs(t *testing.T) {
 	s.pass(10*time.Second, callToken, callJobEnv, callReady)
 	s.power(true, 2*time.Hour)
 	s.pass(2*time.Hour, callStop)
-	s.forge.runners = []decision.Runner{{ID: 9, Name: "intrus", Labels: []string{"docker"}}}
+	s.forge.runners = []decision.Runner{{ID: 9, Name: "intruder", Labels: []string{"docker"}}}
 	s.hypervisor.states = nil
 	s.pass(2*time.Hour + 10*time.Second)
 	s.hypervisor.states = map[int]proxmox.State{134: {}}
 	s.pass(2*time.Hour + 20*time.Second)
 
-	for _, want := range []string{`"capsule":"capsule-1"`, `"handle":"handle-a"`, string(decision.TooLong), "VM muette", "intrus"} {
+	for _, want := range []string{`"capsule":"capsule-1"`, `"handle":"handle-a"`, string(decision.TooLong), "VM silent", "intruder"} {
 		if !strings.Contains(output.String(), want) {
-			t.Errorf("%q manque dans les journaux :\n%s", want, output.String())
+			t.Errorf("%q missing from the logs:\n%s", want, output.String())
 		}
 	}
-	if strings.Contains(output.String(), "jeton-a") {
-		t.Errorf("le jeton apparaît dans les journaux :\n%s", output.String())
+	if strings.Contains(output.String(), "secret-a") {
+		t.Errorf("the token appears in the logs:\n%s", output.String())
 	}
 }
 
-// Un journal qui annonce un succès après un échec, ou l'inverse, égarerait le dépannage.
+// A log announcing a success after a failure, or the opposite, would mislead troubleshooting.
 func TestRunOnceLogsTellTheTruth(t *testing.T) {
 	stopping := func(s *scene) {
 		s.power(true, time.Minute)
 	}
 	cleaning := func(s *scene) {
 		s.forge.attempts = nil
-		s.forge.runners = []decision.Runner{ourRunner(5, "capsulor-capsule-1-ancien")}
+		s.forge.runners = []decision.Runner{ourRunner(5, "capsulor-capsule-1-old")}
 	}
 	depositing := func(s *scene) {
 		s.cycle.RunOnce(context.Background())
@@ -211,28 +211,28 @@ func TestRunOnceLogsTellTheTruth(t *testing.T) {
 		success string
 		failure string
 	}{
-		{name: "arrêt", prepare: stopping, call: callStop, success: "capsule arrêtée", failure: "arrêt de la capsule raté"},
-		{name: "ménage", prepare: cleaning, call: "supprimer 5", success: "runner oublié supprimé", failure: "suppression d'un runner oublié ratée"},
-		{name: "dépôt", prepare: depositing, call: callReady, success: "job confié à la capsule", failure: "job peut-être déjà parti"},
+		{name: "stop", prepare: stopping, call: callStop, success: "capsule stopped", failure: "failed to stop the capsule"},
+		{name: "cleanup", prepare: cleaning, call: "delete 5", success: "orphan runner deleted", failure: "failed to delete an orphan runner"},
+		{name: "deposit", prepare: depositing, call: callReady, success: "job handed to the capsule", failure: "the job may have already started"},
 	}
 
 	for _, test := range tests {
-		t.Run(test.name+" réussi", func(t *testing.T) {
+		t.Run(test.name+" succeeds", func(t *testing.T) {
 			output := logsOf(newScene(t), test.prepare)
 			if !strings.Contains(output, test.success) || strings.Contains(output, test.failure) {
-				t.Errorf("le journal devrait annoncer un succès, et lui seul :\n%s", output)
+				t.Errorf("the log should announce a success, and only that:\n%s", output)
 			}
 		})
-		t.Run(test.name+" raté", func(t *testing.T) {
+		t.Run(test.name+" fails", func(t *testing.T) {
 			output := logsOf(newScene(t, test.call), test.prepare)
-			if !strings.Contains(output, test.failure) || !strings.Contains(output, "échec simulé") {
-				t.Errorf("le journal devrait annoncer l'échec et sa cause :\n%s", output)
+			if !strings.Contains(output, test.failure) || !strings.Contains(output, "simulated failure") {
+				t.Errorf("the log should announce the failure and its cause:\n%s", output)
 			}
 		})
 	}
 }
 
-// logsOf prépare la scène, fait un passage et rend ce qu'il a écrit au journal.
+// logsOf prepares the scene, runs one cycle and returns what it logged.
 func logsOf(s *scene, prepare func(*scene)) string {
 	prepare(s)
 	var output bytes.Buffer
@@ -242,18 +242,18 @@ func logsOf(s *scene, prepare func(*scene)) string {
 }
 
 func TestRunOnceLogsTheEnd(t *testing.T) {
-	const finished = "job fini, capsule libre"
-	const notStarted = "capsule éteinte avant le début du job"
-	const stillRunning = "capsule éteinte, mais Forgejo voit encore le job en cours"
+	const finished = "job finished, capsule free"
+	const notStarted = "capsule off before the job started"
+	const stillRunning = "capsule off, but Forgejo still sees the job running"
 
 	tests := []struct {
 		name   string
 		status decision.AttemptStatus
 		want   string
 	}{
-		{name: "job fini", status: "", want: finished},
-		{name: "job toujours en attente", status: decision.Waiting, want: notStarted},
-		{name: "job encore en cours pour Forgejo", status: decision.Running, want: stillRunning},
+		{name: "job finished", status: "", want: finished},
+		{name: "job still waiting", status: decision.Waiting, want: notStarted},
+		{name: "job still running for Forgejo", status: decision.Running, want: stillRunning},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -267,14 +267,14 @@ func TestRunOnceLogsTheEnd(t *testing.T) {
 			output := logsOf(s, func(*scene) {})
 			for _, message := range []string{finished, notStarted, stillRunning} {
 				if strings.Contains(output, message) != (message == test.want) {
-					t.Errorf("attendu seulement %q :\n%s", test.want, output)
+					t.Errorf("want only %q:\n%s", test.want, output)
 				}
 			}
 			if !strings.Contains(output, "capsule=capsule-1 handle=handle-a") {
-				t.Errorf("la capsule ou le handle manque :\n%s", output)
+				t.Errorf("the capsule or the handle is missing:\n%s", output)
 			}
 			if again := logsOf(s, func(s *scene) { s.forge.attempts = nil }); strings.Contains(again, "capsule-1") {
-				t.Errorf("la fin ne devrait être annoncée qu'une fois :\n%s", again)
+				t.Errorf("the end should be announced only once:\n%s", again)
 			}
 		})
 	}

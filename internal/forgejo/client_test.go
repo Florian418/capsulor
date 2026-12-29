@@ -12,26 +12,26 @@ import (
 	"github.com/Florian418/capsulor/internal/decision"
 )
 
-const testToken = "jeton-de-test"
+const testToken = "secret-for-tests"
 
-// newTestClient relie un client à un faux Forgejo, qui répond avec handler.
+// newTestClient connects a client to a fake Forgejo that answers with handler.
 func newTestClient(t *testing.T, handler http.HandlerFunc) *Client {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	return New(server.URL, "mon-organisation", testToken, http.DefaultTransport)
+	return New(server.URL, "my-organization", testToken, http.DefaultTransport)
 }
 
 func TestAttemptsRequest(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			t.Errorf("méthode %s, attendu GET", r.Method)
+			t.Errorf("method %s, want GET", r.Method)
 		}
-		if want := "/api/v1/orgs/mon-organisation/actions/runners/jobs"; r.URL.Path != want {
-			t.Errorf("chemin %s, attendu %s", r.URL.Path, want)
+		if want := "/api/v1/orgs/my-organization/actions/runners/jobs"; r.URL.Path != want {
+			t.Errorf("path %s, want %s", r.URL.Path, want)
 		}
 		if got := r.Header.Get("Authorization"); got != "token "+testToken {
-			t.Errorf("en-tête Authorization %q", got)
+			t.Errorf("Authorization header %q", got)
 		}
 		io.WriteString(w, "null")
 	})
@@ -47,11 +47,11 @@ func TestAttempts(t *testing.T) {
 		want []decision.Attempt
 	}{
 		{
-			name: "aucun job : Forgejo répond null",
+			name: "no job: Forgejo answers null",
 			body: `null`,
 		},
 		{
-			name: "un job en attente et un job en cours",
+			name: "one waiting job and one running job",
 			body: `[
 				{"id": 12, "attempt": 1, "handle": "handle-b", "repo_id": 3, "runs_on": ["docker", "arm"], "status": "waiting"},
 				{"id": 11, "attempt": 1, "handle": "handle-a", "repo_id": 3, "runs_on": ["docker"], "status": "running"}
@@ -73,26 +73,26 @@ func TestAttempts(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !reflect.DeepEqual(got, test.want) {
-				t.Errorf("obtenu %+v, attendu %+v", got, test.want)
+				t.Errorf("got %+v, want %+v", got, test.want)
 			}
 		})
 	}
 }
 
-// Une réponse douteuse doit donner une erreur : une liste vide voudrait dire « aucun job » (R7).
+// A doubtful answer must give an error: an empty list would mean "no job" (R7).
 func TestAttemptsErrors(t *testing.T) {
 	tests := []struct {
 		name   string
 		status int
 		body   string
 	}{
-		{name: "accès refusé", status: http.StatusForbidden, body: `null`},
-		{name: "panne de Forgejo", status: http.StatusInternalServerError, body: `[]`},
-		{name: "page HTML à la place du JSON", status: http.StatusOK, body: `<html></html>`},
-		{name: "réponse vide", status: http.StatusOK, body: ``},
-		{name: "réponse coupée", status: http.StatusOK, body: `[{"id": 12, "handle": "handle-b"`},
-		{name: "job sans handle", status: http.StatusOK, body: `[{"id": 12, "status": "waiting"}]`},
-		{name: "job sans id", status: http.StatusOK, body: `[{"handle": "handle-b", "status": "waiting"}]`},
+		{name: "access denied", status: http.StatusForbidden, body: `null`},
+		{name: "Forgejo failure", status: http.StatusInternalServerError, body: `[]`},
+		{name: "HTML page instead of JSON", status: http.StatusOK, body: `<html></html>`},
+		{name: "empty response", status: http.StatusOK, body: ``},
+		{name: "truncated response", status: http.StatusOK, body: `[{"id": 12, "handle": "handle-b"`},
+		{name: "job without a handle", status: http.StatusOK, body: `[{"id": 12, "status": "waiting"}]`},
+		{name: "job without an id", status: http.StatusOK, body: `[{"handle": "handle-b", "status": "waiting"}]`},
 	}
 
 	for _, test := range tests {
@@ -103,10 +103,10 @@ func TestAttemptsErrors(t *testing.T) {
 			})
 			got, err := client.Attempts(context.Background())
 			if err == nil {
-				t.Fatalf("aucune erreur, obtenu %+v", got)
+				t.Fatalf("no error, got %+v", got)
 			}
 			if strings.Contains(err.Error(), testToken) {
-				t.Errorf("le jeton apparaît dans l'erreur : %v", err)
+				t.Errorf("the token appears in the error: %v", err)
 			}
 		})
 	}
@@ -115,33 +115,33 @@ func TestAttemptsErrors(t *testing.T) {
 func TestAttemptsForgejoDown(t *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	server.Close()
-	client := New(server.URL, "mon-organisation", testToken, http.DefaultTransport)
+	client := New(server.URL, "my-organization", testToken, http.DefaultTransport)
 	if _, err := client.Attempts(context.Background()); err == nil {
-		t.Error("aucune erreur alors que Forgejo est éteint")
+		t.Error("no error although Forgejo is down")
 	}
 }
 
 func TestAttemptsHidesInvalidToken(t *testing.T) {
-	client := New("http://127.0.0.1", "mon-organisation", testToken+"\n", http.DefaultTransport)
+	client := New("http://127.0.0.1", "my-organization", testToken+"\n", http.DefaultTransport)
 	_, err := client.Attempts(context.Background())
 	if err == nil {
-		t.Fatal("aucune erreur pour un jeton contenant un retour à la ligne")
+		t.Fatal("no error for a token containing a newline")
 	}
 	if strings.Contains(err.Error(), testToken) {
-		t.Errorf("le jeton apparaît dans l'erreur : %v", err)
+		t.Errorf("the token appears in the error: %v", err)
 	}
 }
 
 func TestAttemptsRefusesRedirect(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/ailleurs" {
-			t.Error("redirection suivie : le jeton est parti à une autre adresse")
+		if r.URL.Path == "/elsewhere" {
+			t.Error("redirect followed: the token went to another address")
 			io.WriteString(w, "null")
 			return
 		}
-		http.Redirect(w, r, "/ailleurs", http.StatusFound)
+		http.Redirect(w, r, "/elsewhere", http.StatusFound)
 	})
 	if _, err := client.Attempts(context.Background()); err == nil {
-		t.Error("aucune erreur pour une redirection")
+		t.Error("no error for a redirect")
 	}
 }

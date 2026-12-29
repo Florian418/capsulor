@@ -1,45 +1,45 @@
-# Capsulor — spécification
+# Capsulor — specification
 
-Version 0.9, 29/12/2026. Statut : v1 en service.
+Version 0.9, 2026-12-29. Status: v1 in service. [Version française](SPEC.fr.md).
 
-Capsulor donne à chaque job de Forgejo Actions une VM Proxmox remise à neuf, puis l'éteint.
+Capsulor gives every Forgejo Actions job a freshly reset Proxmox VM, then powers it off.
 
-## 1. Vocabulaire
+## 1. Vocabulary
 
-| Mot | Dans le code | Sens |
+| Word | In the code | Meaning |
 |---|---|---|
-| Capsule | `Capsule` | Une VM Proxmox préparée à l'avance, éteinte entre deux jobs |
-| État propre | `CleanState` | Instantané à froid (VM éteinte, sans mémoire) auquel la capsule revient avant chaque job |
-| Tentative | `Attempt` | Une exécution d'un job. Forgejo l'identifie par un `handle` ; relancer un job crée une nouvelle tentative |
-| Runner éphémère | `Runner` | Inscription Forgejo valable pour un seul job, avec son jeton |
-| Lancement | `Launch` | Séquence complète : retour à l'état propre, allumage, runner, dépôt |
-| Arrêt | `Stop`, `StopReason` | Extinction forcée d'une capsule, avec sa raison |
-| File d'attente | `waitingQueue` | Tentatives en attente, de la plus ancienne à la plus récente |
-| Passage | `Cycle` | Un tour de boucle : lire l'état réel, décider, agir |
+| Capsule | `Capsule` | A Proxmox VM prepared in advance, powered off between two jobs |
+| Clean state | `CleanState` | Cold snapshot (VM off, no memory) to which the capsule returns before each job |
+| Attempt | `Attempt` | One execution of a job. Forgejo identifies it by a `handle`; rerunning a job creates a new attempt |
+| Ephemeral runner | `Runner` | Forgejo registration valid for a single job, with its token |
+| Launch | `Launch` | Complete sequence: return to the clean state, power-on, runner, deposit |
+| Stop | `Stop`, `StopReason` | Forced power-off of a capsule, with its reason |
+| Waiting queue | `waitingQueue` | Waiting attempts, from the oldest to the newest |
+| Cycle | `Cycle` | One turn of the loop: read the real state, decide, act |
 
-## 2. Périmètre
+## 2. Scope
 
-**Compris** : une instance Forgejo (≥ 15.0), Forgejo Runner (≥ 12.8) dans les capsules, un nœud Proxmox VE, une liste de capsules, un job par capsule, **une seule instance de Capsulor**.
+**Included**: one Forgejo instance (≥ 15.0), Forgejo Runner (≥ 12.8) in the capsules, one Proxmox VE node, a list of capsules, one job per capsule, **a single instance of Capsulor**.
 
-**Exclu de la v1** :
+**Excluded from v1**:
 
-- création, destruction et mise à jour des VM (OpenTofu et Ansible) ;
-- exécution des jobs (`forgejo-runner`) et file d'attente (Forgejo) ;
-- interface web, webhooks, autres forges, autres hyperviseurs ;
-- mesures pour Prometheus (page `/metrics`), prévues après la v1 ;
-- contrôle de la RAM de l'hôte (utile à partir de deux capsules).
+- creating, destroying and updating the VMs (OpenTofu and Ansible);
+- running the jobs (`forgejo-runner`) and the queue (Forgejo);
+- web interface, webhooks, other forges, other hypervisors;
+- Prometheus metrics (`/metrics` page), planned after v1;
+- checking the host's RAM (useful from two capsules up).
 
-## 3. Cas d'usage
+## 3. Use cases
 
-| N° | En tant que | Je veux | Pour |
+| No. | As a | I want | So that |
 |---|---|---|---|
-| U1 | développeur | pousser du code et voir mon job démarrer seul | ne rien allumer à la main |
-| U2 | administrateur | que chaque job parte d'une VM neuve | qu'un job piégé ne touche pas les suivants |
-| U3 | administrateur | que chaque panne détectée ramène la capsule à l'état éteint, dès que Proxmox et Forgejo répondent | ne laisser ni VM ni jeton actif |
-| U4 | administrateur | ajouter une capsule dans la configuration | traiter plus de jobs à la fois |
-| U5 | administrateur | lire dans les journaux chaque décision et sa raison | comprendre un blocage |
+| U1 | developer | to push code and see my job start by itself | I power nothing on by hand |
+| U2 | administrator | every job to start from a fresh VM | a booby-trapped job cannot affect the next ones |
+| U3 | administrator | every detected failure to bring the capsule back to the powered-off state, as soon as Proxmox and Forgejo answer | no VM or token stays active |
+| U4 | administrator | to add a capsule in the configuration | more jobs run at the same time |
+| U5 | administrator | to read every decision and its reason in the logs | I can understand what is stuck |
 
-## 4. Déroulement normal
+## 4. Normal sequence
 
 ```mermaid
 sequenceDiagram
@@ -47,206 +47,206 @@ sequenceDiagram
   participant F as Forgejo
   participant P as Proxmox
   participant V as Capsule (VM)
-  C->>F: Jobs en attente ?
-  F-->>C: Une tentative (handle)
-  C->>P: Revenir à l'état propre
-  P-->>C: Tâche réussie
-  C->>P: Allumer
-  C->>F: Créer un runner éphémère
-  F-->>C: uuid, jeton
-  C->>P: Déposer jeton et handle dans la VM
-  P->>V: Écriture par l'agent QEMU
-  V->>F: one-job : exécuter cette tentative
-  V->>V: S'éteindre
-  C->>P: Capsule éteinte ?
-  C->>F: Runner encore inscrit ? Le supprimer
+  C->>F: Any waiting jobs?
+  F-->>C: One attempt (handle)
+  C->>P: Return to the clean state
+  P-->>C: Task successful
+  C->>P: Power on
+  C->>F: Create an ephemeral runner
+  F-->>C: uuid, token
+  C->>P: Deposit token and handle in the VM
+  P->>V: Written by the QEMU agent
+  V->>F: one-job: run this attempt
+  V->>V: Power off
+  C->>P: Capsule off?
+  C->>F: Runner still registered? Delete it
 ```
 
-Le runner n'est créé qu'une fois la VM allumée : un démarrage raté ne laisse pas de jeton derrière lui.
+The runner is created only once the VM is powered on: a failed start leaves no token behind.
 
-## 5. Règles
+## 5. Rules
 
-Chaque règle donne au moins un test.
+Each rule gives at least one test.
 
-| N° | Règle |
+| No. | Rule |
 |---|---|
-| R1 | Une capsule n'est allumée que si le retour à l'état propre **vient de réussir**, dans la même séquence |
-| R2 | Une capsule reçoit au plus un job entre deux retours à l'état propre |
-| R3 | Une tentative n'est confiée qu'à une seule capsule à la fois |
-| R4 | Seuls les jobs dont **tous** les labels figurent dans la configuration sont pris ; un job sans label est ignoré |
-| R5 | Capsulor n'agit que sur les VM de sa configuration, et ne supprime un runner que s'il est éphémère, inscrit dans son organisation et nommé `capsulor-<capsule configurée>-<handle>` ; la suppression se fait par identifiant |
-| R6 | Une capsule allumée sans occupant identifiable est éteinte |
-| R7 | Si Forgejo ou Proxmox ne répond pas, aucune nouvelle capsule n'est lancée ; l'absence de réponse ne vaut jamais « aucun job ». Sans Forgejo, seule la durée maximale (P4) arrête une capsule ; sans Proxmox, aucune action |
-| R8 | Un jeton n'apparaît ni dans un journal, ni dans un message d'erreur, ni dans une ligne de commande |
-| R9 | L'arrêt d'une capsule par Capsulor est immédiat, sans attendre le système de la VM : son disque sera de toute façon effacé |
-| R10 | Les labels de Capsulor lui sont réservés : si un autre runner de l'organisation porte l'un d'eux, Capsulor le signale et ne prend plus de job. Contrôle étendu aux runners de toute l'instance ; un runner inscrit sur un seul dépôt n'apparaît pas dans cette liste |
-| R11 | Les tentatives sont servies de la plus ancienne à la plus récente (`id` croissant) : Forgejo les liste dans l'ordre inverse |
+| R1 | A capsule is powered on only if its return to the clean state **has just succeeded**, in the same sequence |
+| R2 | A capsule receives at most one job between two returns to the clean state |
+| R3 | An attempt is handed to only one capsule at a time |
+| R4 | Only jobs whose labels are **all** in the configuration are taken; a job without a label is ignored |
+| R5 | Capsulor acts only on the VMs in its configuration, and deletes a runner only if it is ephemeral, registered in its organization and named `capsulor-<configured capsule>-<handle>`; deletion is done by ID |
+| R6 | A powered-on capsule without an identifiable occupant is stopped |
+| R7 | If Forgejo or Proxmox does not answer, no new capsule is launched; the absence of an answer never means "no job". Without Forgejo, only the maximum duration (P4) stops a capsule; without Proxmox, no action |
+| R8 | A token never appears in a log, an error message or a command line |
+| R9 | When Capsulor stops a capsule, it does so at once, without waiting for the VM's system: its disk will be wiped anyway |
+| R10 | Capsulor's labels are reserved for it: if another runner of the organization has one of them, Capsulor reports it and takes no more jobs. The check covers the runners of the whole instance; a runner registered on a single repository does not appear in that list |
+| R11 | Attempts are served from the oldest to the newest (increasing `id`): Forgejo lists them in the opposite order |
 
-## 6. États d'une capsule
+## 6. States of a capsule
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Libre
-  Libre --> Preparation : job en attente
-  Preparation --> Demarrage : état propre rétabli
-  Demarrage --> Attente : jeton déposé
-  Attente --> Occupee : job commencé
-  Occupee --> Libre : VM éteinte
-  Attente --> Libre : VM éteinte
-  Preparation --> Arret : échec
-  Demarrage --> Arret : échec ou délai
-  Attente --> Arret : délai dépassé
-  Occupee --> Arret : durée maximale
-  Arret --> Libre : éteinte, runner supprimé
+  [*] --> Free
+  Free --> Preparing : waiting job
+  Preparing --> Booting : clean state restored
+  Booting --> Waiting : token deposited
+  Waiting --> Busy : job started
+  Busy --> Free : VM off
+  Waiting --> Free : VM off
+  Preparing --> Stopping : failure
+  Booting --> Stopping : failure or delay
+  Waiting --> Stopping : delay exceeded
+  Busy --> Stopping : maximum duration
+  Stopping --> Free : off, runner deleted
 ```
 
-« Libre » veut dire éteinte et disponible, pas propre : le retour à l'état propre a lieu au début du job suivant (R1).
+"Free" means powered off and available, not clean: the return to the clean state happens at the start of the next job (R1).
 
-## 7. Pannes
+## 7. Failures
 
-| N° | Panne | Réponse |
+| No. | Failure | Response |
 |---|---|---|
-| P1 | Le retour à l'état propre échoue | Ne pas allumer ; réessayer après un délai croissant |
-| P2 | La VM ne démarre pas, ou l'agent ne répond pas | Éteindre après le délai de démarrage |
-| P3 | Le job ne commence pas (annulé, ou retenu par un groupe de concurrence) | Éteindre et supprimer le runner après le délai d'attente, compté depuis le dépôt du jeton |
-| P4 | Le job dépasse la durée maximale | Éteindre et supprimer le runner. Durée comptée depuis l'allumage de la VM (`uptime`), donc connue même après un redémarrage de Capsulor. Forgejo marque le job en échec |
-| P5 | Le job est fini, la VM reste allumée | Éteindre après 2 minutes |
-| P6 | Capsulor redémarre alors qu'une capsule est allumée | Appliquer le tableau de reprise (§ 8) |
-| P7 | Un runner `capsulor-…` n'a plus de capsule allumée | Le supprimer |
-| P8 | Une même tentative échoue plusieurs fois à démarrer | Attendre 1, 2, 4… minutes, au plus 1 heure, entre deux essais |
+| P1 | The return to the clean state fails | Do not power on; try again after an increasing delay |
+| P2 | The VM does not boot, or the agent does not answer | Stop after the startup delay |
+| P3 | The job does not start (cancelled, or held back by a concurrency group) | Stop and delete the runner after the waiting delay, counted from the token deposit |
+| P4 | The job exceeds the maximum duration | Stop and delete the runner. The duration is counted from the VM's power-on (`uptime`), so it is known even after a Capsulor restart. Forgejo marks the job as failed |
+| P5 | The job is finished, the VM stays on | Stop after 2 minutes |
+| P6 | Capsulor restarts while a capsule is on | Apply the recovery table (§ 8) |
+| P7 | A `capsulor-…` runner no longer has a powered-on capsule | Delete it |
+| P8 | The same attempt fails to start several times | Wait 1, 2, 4… minutes, 1 hour at most, between two tries |
 
-Capsulor ne relance jamais un job commencé : Forgejo le marque en échec et l'utilisateur décide.
+Capsulor never reruns a job that has started: Forgejo marks it as failed and the user decides.
 
-## 8. État après un redémarrage
+## 8. State after a restart
 
-Pas de base de données. À chaque passage, Capsulor relit l'état réel :
+No database. On each cycle, Capsulor reads the real state again:
 
 | Information | Source |
 |---|---|
-| Capsule allumée, et depuis quand | Proxmox (`status`, `uptime`) |
-| Occupant et tentative confiée | Nom du runner : `capsulor-<capsule>-<handle>` |
-| Tentative en attente, en cours ou finie | Liste des jobs de Forgejo |
+| Capsule powered on, and since when | Proxmox (`status`, `uptime`) |
+| Occupant and attempt handed over | Runner name: `capsulor-<capsule>-<handle>` |
+| Attempt waiting, running or finished | Forgejo's list of jobs |
 
-Reprise, pour une capsule trouvée allumée au démarrage de Capsulor :
+Recovery, for a capsule found powered on when Capsulor starts:
 
-| Moment de l'arrêt | Ce que Capsulor observe | Décision |
+| When it stopped | What Capsulor observes | Decision |
 |---|---|---|
-| Avant l'allumage | Capsule éteinte | Rien : elle est libre |
-| Après l'allumage, avant la création du runner | Allumée, aucun runner | Éteindre |
-| Après la création du runner, jeton déposé ou non | Allumée, runner présent, tentative **en attente** pendant deux passages de suite | Éteindre et supprimer le runner : aucun job n'a commencé, la tentative repart sur une VM neuve |
-| Pendant le job | Allumée, tentative **en cours** | Continuer à surveiller |
-| Après le job | Allumée, tentative finie | Éteindre : tout de suite si le runner a disparu (R6), sinon après le délai de P5 |
+| Before the power-on | Capsule off | Nothing: it is free |
+| After the power-on, before the runner was created | On, no runner | Stop it |
+| After the runner was created, token deposited or not | On, runner present, attempt **waiting** for two cycles in a row | Stop it and delete the runner: no job has started, the attempt starts again on a fresh VM |
+| During the job | On, attempt **running** | Keep watching |
+| After the job | On, attempt finished | Stop it: at once if the runner is gone (R6), otherwise after the P5 delay |
 
-La liste des jobs de Forgejo ne dit pas quel runner exécute une tentative. R10 lève le doute : une tentative en cours est forcément celle de la capsule qui porte son `handle`. L'état affiché du runner (`active`, `idle`) ne sert pas à décider : Forgejo 15 le passe à `idle` après 10 secondes sans activité, même pendant un job.
+Forgejo's list of jobs does not say which runner executes an attempt. R10 removes the doubt: a running attempt necessarily belongs to the capsule that carries its `handle`. The runner's displayed status (`active`, `idle`) is not used to decide: Forgejo 15 sets it to `idle` after 10 seconds without activity, even during a job.
 
-Perdus au redémarrage : les délais croissants (P1, P8) et le compte du délai d'attente (P3). Conséquence : un essai supplémentaire **à chaque** redémarrage, sans risque pour R1. L'attente ne peut pas se prolonger ainsi, puisqu'une tentative encore en attente est abandonnée à la reprise. Le service systemd espace ses propres redémarrages pour éviter une boucle.
+Lost on restart: the increasing delays (P1, P8) and the count of the waiting delay (P3). Consequence: one extra try **on each** restart, with no risk for R1. The wait cannot be extended this way, since an attempt still waiting is given up on recovery. The systemd service spaces out its own restarts to avoid a loop.
 
-## 9. Accès nécessaires
+## 9. Required access
 
 ### Proxmox
 
-Un jeton d'API avec séparation des privilèges, sur les seules VM de la configuration :
+An API token with privilege separation, on the VMs of the configuration only:
 
-| Privilège | Usage |
+| Privilege | Use |
 |---|---|
-| `VM.Audit` | Lire l'état |
-| `VM.PowerMgmt` | Allumer, éteindre |
-| `VM.Snapshot.Rollback` | Revenir à l'état propre, sans pouvoir créer ni supprimer d'instantané |
-| `VM.GuestAgent.FileWrite` | Déposer le jeton. Droit fort : il écrit n'importe quel fichier de la VM avec les droits de l'agent, sans restriction de chemin. Sa portée se limite donc aux capsules |
+| `VM.Audit` | Read the state |
+| `VM.PowerMgmt` | Power on, power off |
+| `VM.Snapshot.Rollback` | Return to the clean state, without being able to create or delete a snapshot |
+| `VM.GuestAgent.FileWrite` | Deposit the token. Strong privilege: it writes any file of the VM with the agent's rights, with no path restriction. Its scope is therefore limited to the capsules |
 
 ### Forgejo
 
-| Portée | Jeton nécessaire en version 15 | Effet si le jeton est volé |
+| Scope | Token needed in version 15 | Effect if the token is stolen |
 |---|---|---|
-| **Organisation (retenue)** | Propriétaire de l'organisation, `write:organization` | Gérer secrets, équipes et dépôts de l'organisation, suppression comprise |
-| Dépôt | Propriétaire du dépôt, `write:repository` | Modifier le code |
+| **Organization (chosen)** | Owner of the organization, `write:organization` | Manage the organization's secrets, teams and repositories, including deletion |
+| Repository | Owner of the repository, `write:repository` | Change the code |
 
-Ce jeton appartient à un **compte dédié à Capsulor**, sans autre usage, propriétaire de la seule organisation dont il traite les jobs. Forgejo n'a pas de droit limité aux runners ([demande ouverte](https://codeberg.org/forgejo/design/issues/80)). Au démarrage, Capsulor vérifie que les deux jetons sont acceptés et que celui de Proxmox a ses quatre privilèges sur chaque capsule ; il s'arrête avec un message clair sinon. Le droit d'écriture du jeton Forgejo n'est pas vérifiable sans agir : son absence apparaît au premier lancement.
+This token belongs to an **account dedicated to Capsulor**, with no other use, owner of the only organization whose jobs it handles. Forgejo has no permission limited to runners ([open request](https://codeberg.org/forgejo/design/issues/80)). At startup, Capsulor checks that both tokens are accepted and that the Proxmox one has its four privileges on each capsule; otherwise it stops with a clear message. The write permission of the Forgejo token cannot be checked without acting: its absence shows on the first launch.
 
-## 10. Contrat avec la VM
+## 10. Contract with the VM
 
-Capsulor dépose trois fichiers dans `/run/capsulor/` (en mémoire, effacé à l'extinction) :
+Capsulor deposits three files in `/run/capsulor/` (in memory, erased at power-off):
 
-1. `token` : le jeton du runner ;
-2. `job.env` : l'`uuid` et le `handle` ;
-3. `pret` : contenu ignoré, écrit **en dernier**. Sa présence déclenche le job. Une erreur sur ce dépôt ne prouve pas que le job n'est pas parti : la suite se juge sur l'état de la VM et de la tentative.
+1. `token`: the runner's token;
+2. `job.env`: the `uuid` and the `handle`;
+3. `pret`: content ignored, written **last**. Its presence triggers the job. An error on this deposit does not prove that the job has not started: what follows is judged on the state of the VM and of the attempt.
 
-La VM, configurée par Ansible, doit :
+The VM, configured by Ansible, must:
 
-- avoir l'agent QEMU actif et le dossier `/run/capsulor/` réservé à root ;
-- surveiller la **présence** de `pret` par une unité systemd, arrêter la surveillance dès le lancement, puis exécuter `forgejo-runner one-job --handle … --wait` ;
-- ignorer un second déclenchement ; Forgejo refuse de toute façon un second job à un runner éphémère ;
-- s'éteindre quand `one-job` se termine, réussi ou non ;
-- ne contenir ni jeton permanent ni service `daemon` dans son état propre.
+- have the QEMU agent running and the `/run/capsulor/` directory reserved for root;
+- watch for the **presence** of `pret` with a systemd unit, stop watching as soon as the job is launched, then run `forgejo-runner one-job --handle … --wait`;
+- ignore a second trigger; Forgejo refuses a second job to an ephemeral runner anyway;
+- power off when `one-job` ends, successful or not;
+- contain neither a permanent token nor a `daemon` service in its clean state.
 
-Capsulor ne lit rien de ce que la VM produit : une capsule compromise ne peut rien lui envoyer, hors son état allumé ou éteint.
+Capsulor reads nothing the VM produces: a compromised capsule can send it nothing, except whether it is on or off.
 
 ## 11. Configuration
 
-Un fichier JSON : adresses de Forgejo et de Proxmox, autorité TLS, organisation, labels acceptés, capsules (nom, VMID, nom de l'instantané), délais. Les deux jetons sont lus dans des fichiers séparés.
+One JSON file: addresses of Forgejo and Proxmox, TLS authority, organization, accepted labels, capsules (name, VMID, snapshot name), delays. Both tokens are read from separate files.
 
-| Délai | Valeur par défaut |
+| Delay | Default value |
 |---|---|
-| Entre deux passages | 10 s |
-| Démarrage de la VM | 3 min |
-| Attente du job (P3), entre le dépôt du jeton et le début du job | 10 min |
-| Durée maximale d'un job (P4) | 2 h |
-| Extinction de la VM après son job (P5) | 2 min |
+| Between two cycles | 10 s |
+| VM startup | 3 min |
+| Waiting for the job (P3), between the token deposit and the start of the job | 10 min |
+| Maximum duration of a job (P4) | 2 h |
+| VM power-off after its job (P5) | 2 min |
 
-Une configuration invalide empêche le démarrage. TLS est toujours vérifié ; aucune option ne le désactive.
+An invalid configuration prevents startup. TLS is always verified; no option disables it.
 
-### Journaux
+### Logs
 
-Une ligne JSON par événement (`log/slog`) sur la sortie standard, reprise par le journal de systemd. Un agent peut l'envoyer à Loki ; Capsulor ne dépend ni de l'un ni de l'autre. Chaque décision donne sa raison, avec la capsule et le `handle` dans des champs séparés. Une panne de Forgejo ou de Proxmox est signalée à son début, quand l'autre se tait ou revient, puis à la fin avec sa durée ; pas à chaque passage.
+One JSON line per event (`log/slog`) on standard output, collected by the systemd journal. An agent can send it to Loki; Capsulor depends on neither. Each decision gives its reason, with the capsule and the `handle` in separate fields. A Forgejo or Proxmox outage is reported when it starts, when the other one goes silent or comes back, then when it ends, with its duration; not on every cycle.
 
 ## 12. Architecture
 
-| Paquet | Rôle | Tests |
+| Package | Role | Tests |
 |---|---|---|
-| `internal/decision` | Reçoit l'état observé et l'heure, renvoie les actions. Aucun appel réseau | Unitaires, une ligne de table par règle et par panne |
-| `internal/forgejo` | Client de l'API Forgejo | Faux serveur HTTP |
-| `internal/proxmox` | Client de l'API Proxmox, attente des tâches | Faux serveur HTTP |
-| `internal/cycle` | Boucle : observer, décider, agir | Forgejo et Proxmox simulés en mémoire, horloge simulée |
-| `cmd/capsulor` | Configuration, journaux, arrêt propre | Démarrage avec configuration valide et invalide |
+| `internal/decision` | Receives the observed state and the time, returns the actions. No network call | Unit tests, one table row per rule and per failure |
+| `internal/forgejo` | Forgejo API client | Fake HTTP server |
+| `internal/proxmox` | Proxmox API client, waits for tasks | Fake HTTP server |
+| `internal/cycle` | Loop: observe, decide, act | Forgejo and Proxmox simulated in memory, simulated clock |
+| `cmd/capsulor` | Configuration, logs, clean shutdown | Startup with a valid and an invalid configuration |
 
-Bibliothèque standard de Go uniquement en v1. Noms du code et des paquets en anglais ; commentaires, noms des cas de test et documentation en français, sauf le README, en anglais. Messages de commit en anglais.
+Go standard library only in v1. Code, comments, tests, logs and commit messages are in English. This specification is the reference; a French translation is in `SPEC.fr.md`.
 
-Tests de mutation sur `internal/decision` à chaque commit : une erreur introduite volontairement doit faire échouer un test. Une erreur non détectée est corrigée par un test, ou justifiée si elle ne change pas le résultat. Outil : [Gremlins](https://github.com/go-gremlins/gremlins).
+Mutation tests on `internal/decision` for each commit: an error introduced on purpose must make a test fail. An undetected error is fixed by adding a test, or justified if it does not change the result. Tool: [Gremlins](https://github.com/go-gremlins/gremlins).
 
-## 13. Décisions
+## 13. Decisions
 
-| Décision | Raison | Écarté |
+| Decision | Reason | Rejected |
 |---|---|---|
-| Fichier `pret` déposé en dernier | L'agent crée un fichier, puis l'écrit : un fichier surveillé peut être lu vide. Le contenu de `pret` ne compte pas | Surveiller `job.env` (`PathChanged`) : déclenché dès la création, essai du 22/12/2026 |
-| Dépôt du jeton par l'agent QEMU | Aucune connexion de Capsulor vers une VM qui exécute du code non sûr, aucune clé SSH à garder | SSH : flux réseau, clé privée et lecture de sorties produites par la VM. Exécution par l'agent : exige `VM.GuestAgent.Unrestricted` |
-| La VM s'éteint seule en fin de job | Fin de job visible sans lire la VM ; le délai maximum couvre l'échec | Compte rendu envoyé par la VM |
-| Pas de base de données | Forgejo et Proxmox détiennent déjà l'état ; une copie peut se tromper après une panne | SQLite |
-| Retour à un instantané | VMID, adresse et MAC fixes ; droits Proxmox réduits | Clone puis destruction : exige de créer et supprimer des VM |
-| Runner inscrit au niveau de l'organisation | Un jeton volé peut supprimer des dépôts (une sauvegarde les rétablit), mais ne donne pas accès au code | Jeton limité à des dépôts précis, avec `write:repository` : il pourrait modifier un workflow, donc atteindre les secrets de déploiement ; liste de dépôts à tenir à jour |
-| Interrogation périodique | Suffisante pour quelques jobs | Webhooks de job : à partir de Forgejo 17 selon la documentation de kuiper-forge ; l'interrogation resterait nécessaire en secours |
+| `pret` file deposited last | The agent creates a file, then writes it: a watched file can be read while empty. The content of `pret` does not matter | Watching `job.env` (`PathChanged`): triggered on creation, trial of 2026-12-22 |
+| Token deposited by the QEMU agent | No connection from Capsulor to a VM that runs untrusted code, no SSH key to keep | SSH: network flow, private key, and reading output produced by the VM. Execution through the agent: requires `VM.GuestAgent.Unrestricted` |
+| The VM powers itself off at the end of the job | The end of the job is visible without reading the VM; the maximum delay covers a failure | Report sent by the VM |
+| No database | Forgejo and Proxmox already hold the state; a copy can be wrong after a failure | SQLite |
+| Return to a snapshot | Fixed VMID, address and MAC; reduced Proxmox privileges | Clone then destroy: requires creating and deleting VMs |
+| Runner registered at organization level | A stolen token can delete repositories (a backup restores them), but gives no access to the code | Token limited to specific repositories, with `write:repository`: it could change a workflow, and so reach the deployment secrets; list of repositories to maintain |
+| Polling | Enough for a few jobs | Job webhooks: from Forgejo 17 according to the kuiper-forge documentation; polling would still be needed as a fallback |
 
-## 14. À prouver avant de coder
+## 14. To be proven before coding
 
-Essais à la main sur une VM réelle, le 22/12/2026 (Forgejo 15.0.14, Runner 13.3.0, Proxmox VE 9.3.1).
+Manual trials on a real VM, 2026-12-22 (Forgejo 15.0.14, Runner 13.3.0, Proxmox VE 9.3.1).
 
-| N° | Hypothèse | Résultat |
+| No. | Hypothesis | Result |
 |---|---|---|
-| H1 | Les quatre privilèges Proxmox suffisent pour tout le cycle, suivi des tâches compris | **Prouvé.** Exécution dans la VM, instantané, configuration et autre VM refusés (403) |
-| H2 | L'agent écrit dans `/run/capsulor/`, et l'unité systemd se déclenche une seule fois | **Prouvé**, après l'ajout de `pret` (§ 13) |
-| H3 | Le jeton déposé n'apparaît pas dans les journaux de Proxmox | **Prouvé** (`journalctl`, `/var/log`), en clair comme en base64 |
-| H4 | Un runner d'organisation exécute la tentative visée par `--handle` | **Prouvé** : avec deux tentatives en attente, la plus récente a été prise et la plus ancienne est restée dans la file |
-| H5 | Le nom du runner, `handle` compris, est accepté et reste inchangé pendant le job | **Prouvé** |
-| H6 | Le délai entre le push et le début du job est acceptable | **16 s** du retour à l'état propre au début du job, plus 10 s au plus pour un passage |
-| H7 | Le compte dédié ne voit ni ne modifie rien hors de son organisation | Compte, administration et dépôt refusés (403) ; compte membre d'une seule organisation |
+| H1 | The four Proxmox privileges are enough for the whole cycle, including following tasks | **Proven.** Execution in the VM, snapshot, configuration and other VM refused (403) |
+| H2 | The agent writes in `/run/capsulor/`, and the systemd unit triggers only once | **Proven**, after adding `pret` (§ 13) |
+| H3 | The deposited token does not appear in the Proxmox logs | **Proven** (`journalctl`, `/var/log`), in clear text as well as in base64 |
+| H4 | An organization runner executes the attempt targeted by `--handle` | **Proven**: with two waiting attempts, the newest was taken and the oldest stayed in the queue |
+| H5 | The runner's name, `handle` included, is accepted and does not change during the job | **Proven** |
+| H6 | The delay between the push and the start of the job is acceptable | **16 s** from the return to the clean state to the start of the job, plus 10 s at most for a cycle |
+| H7 | The dedicated account sees and changes nothing outside its organization | Account, administration and repository refused (403); account member of a single organization |
 
-## 15. Critères d'acceptation de la v1
+## 15. Acceptance criteria for v1
 
-- [x] Un push démarre un job sans intervention, et la VM s'éteint à la fin. *Essai réel du 22/12/2026.*
-- [x] Un fichier laissé par un job dans la VM est absent au job suivant. *Essai réel du 22/12/2026, avec contrôle : sans remise à neuf, le fichier est toujours là.*
-- [x] **Après chacune des pannes P1 à P7, aucun job ne démarre sur une VM qui n'a pas été remise à neuf.** *Simulé, chaque panne seule puis avec un arrêt brutal de Capsulor.*
-- [x] Capsulor arrêté brutalement **entre chaque étape du § 4**, puis relancé : ni VM allumée sans job, ni runner orphelin. *Simulé à chaque appel ; essais réels juste après l'allumage et pendant un job.*
-- [x] Deux passages successifs ne lancent pas deux fois la même tentative. *Tests automatiques.*
-- [x] Un runner `capsulor-…` d'une capsule inconnue ou d'une autre portée n'est pas supprimé. *Tests automatiques.*
-- [x] Forgejo ou Proxmox indisponible pendant une heure : aucune action en boucle, reprise normale ensuite. *Simulé, avec des jobs de 10 secondes et de 30 minutes ; essai réel du 23/12/2026, Forgejo arrêté 5 minutes.*
-- [x] Aucun jeton dans les journaux de Capsulor. *Tests automatiques.*
-- [x] Une seconde capsule s'ajoute par la configuration seule. *Simulé, puis essai réel du 25/12/2026 : deux jobs en même temps sur deux VM.*
+- [x] A push starts a job without intervention, and the VM powers off at the end. *Real trial of 2026-12-22.*
+- [x] A file left in the VM by a job is absent from the next job. *Real trial of 2026-12-22, with a control: without a reset, the file is still there.*
+- [x] **After each of the failures P1 to P7, no job starts on a VM that was not reset.** *Simulated, each failure alone, then with Capsulor killed.*
+- [x] Capsulor killed **between each step of § 4**, then started again: no VM on without a job, no orphan runner. *Simulated at each call; real trials just after the power-on and during a job.*
+- [x] Two consecutive cycles do not launch the same attempt twice. *Automated tests.*
+- [x] A `capsulor-…` runner of an unknown capsule or another scope is not deleted. *Automated tests.*
+- [x] Forgejo or Proxmox unavailable for one hour: no repeated actions, normal recovery afterwards. *Simulated, with jobs of 10 seconds and 30 minutes; real trial of 2026-12-23, Forgejo stopped for 5 minutes.*
+- [x] No token in Capsulor's logs. *Automated tests.*
+- [x] A second capsule is added through the configuration alone. *Simulated, then real trial of 2026-12-25: two jobs at the same time on two VMs.*

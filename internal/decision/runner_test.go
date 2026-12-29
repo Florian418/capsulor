@@ -18,37 +18,37 @@ func TestDecideConflicts(t *testing.T) {
 		wantLaunches  []Launch
 	}{
 		{
-			name:         "aucun autre runner : lancer",
+			name:         "no other runner: launch",
 			wantLaunches: launch,
 		},
 		{
-			name:         "un autre runner, sans label commun : lancer",
-			runners:      []Runner{{Name: "autre", Labels: []string{"windows"}}},
+			name:         "another runner, no label in common: launch",
+			runners:      []Runner{{Name: "other", Labels: []string{"windows"}}},
 			wantLaunches: launch,
 		},
 		{
-			name:          "un autre runner porte un de nos labels parmi les siens : le signaler, ne rien lancer (R10)",
-			runners:       []Runner{{Name: "autre", Labels: []string{"windows", "docker"}}},
-			wantConflicts: []string{"autre"},
+			name:          "another runner has one of our labels among its own: report it, launch nothing (R10)",
+			runners:       []Runner{{Name: "other", Labels: []string{"windows", "docker"}}},
+			wantConflicts: []string{"other"},
 		},
 		{
-			name:         "le runner d'une de nos capsules porte nos labels : c'est normal",
+			name:         "the runner of one of our capsules has our labels: this is normal",
 			runners:      []Runner{{Name: "capsulor-capsule-2-handle", Labels: []string{"docker"}}},
 			wantLaunches: launch,
 		},
 		{
-			name:          "nom ressemblant au nôtre, capsule inconnue : le signaler (R10)",
-			runners:       []Runner{{Name: "capsulor-ailleurs-handle", Labels: []string{"docker"}}},
-			wantConflicts: []string{"capsulor-ailleurs-handle"},
+			name:          "name similar to ours, unknown capsule: report it (R10)",
+			runners:       []Runner{{Name: "capsulor-elsewhere-handle", Labels: []string{"docker"}}},
+			wantConflicts: []string{"capsulor-elsewhere-handle"},
 		},
 		{
-			name: "plusieurs runners : signaler chaque étranger, et lui seul (R10)",
+			name: "several runners: report each foreign one, and only those (R10)",
 			runners: []Runner{
 				{Name: "capsulor-capsule-1-handle", Labels: []string{"docker"}},
-				{Name: "autre-1", Labels: []string{"docker"}},
-				{Name: "autre-2", Labels: []string{"arm"}},
+				{Name: "other-1", Labels: []string{"docker"}},
+				{Name: "other-2", Labels: []string{"arm"}},
 			},
-			wantConflicts: []string{"autre-1", "autre-2"},
+			wantConflicts: []string{"other-1", "other-2"},
 		},
 	}
 
@@ -63,10 +63,10 @@ func TestDecideConflicts(t *testing.T) {
 			}
 			got := Decide(config, observation)
 			if !slices.Equal(got.Conflicts, test.wantConflicts) {
-				t.Errorf("conflits obtenus %v, attendus %v", got.Conflicts, test.wantConflicts)
+				t.Errorf("got conflicts %v, want %v", got.Conflicts, test.wantConflicts)
 			}
 			if !slices.Equal(got.Launches, test.wantLaunches) {
-				t.Errorf("lancements obtenus %v, attendus %v", got.Launches, test.wantLaunches)
+				t.Errorf("got launches %v, want %v", got.Launches, test.wantLaunches)
 			}
 		})
 	}
@@ -78,13 +78,13 @@ func TestDecideStopsDespiteConflict(t *testing.T) {
 		ForgejoOK: true,
 		ProxmoxOK: true,
 		Capsules:  []Capsule{{Name: "capsule-1", PoweredOn: true, Handle: "handle-running", Uptime: 2 * time.Hour}},
-		Runners:   []Runner{{Name: "autre", Labels: []string{"docker"}}},
+		Runners:   []Runner{{Name: "other", Labels: []string{"docker"}}},
 	}
 	want := []Stop{{Capsule: "capsule-1", Reason: TooLong}}
 
 	got := Decide(config, observation).Stops
 	if !slices.Equal(got, want) {
-		t.Errorf("obtenu %v, attendu %v", got, want)
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
@@ -104,43 +104,43 @@ func TestDecideOrphanRunners(t *testing.T) {
 		want          []int64
 	}{
 		{
-			name:     "capsule éteinte, son runner est resté : le supprimer (P7)",
+			name:     "capsule off, its runner is still there: delete it (P7)",
 			capsules: []Capsule{off},
 			runners:  []Runner{ours},
 			want:     []int64{7},
 		},
 		{
-			name:     "capsule allumée : garder son runner",
+			name:     "capsule on: keep its runner",
 			capsules: []Capsule{on},
 			runners:  []Runner{ours},
 		},
 		{
-			name:     "capsule vue éteinte, mais lancement en cours : garder son runner",
+			name:     "capsule seen off, but launch in progress: keep its runner",
 			capsules: []Capsule{preparing},
 			runners:  []Runner{ours},
 		},
 		{
-			name:     "capsule inconnue : ne pas y toucher (R5)",
+			name:     "unknown capsule: leave it alone (R5)",
 			capsules: []Capsule{off},
-			runners:  []Runner{{ID: 7, Name: "capsulor-ailleurs-handle-a", Ephemeral: true, InOrganization: true}},
+			runners:  []Runner{{ID: 7, Name: "capsulor-elsewhere-handle-a", Ephemeral: true, InOrganization: true}},
 		},
 		{
-			name:     "runner permanent : ne pas y toucher (R5)",
+			name:     "permanent runner: leave it alone (R5)",
 			capsules: []Capsule{off},
 			runners:  []Runner{{ID: 7, Name: "capsulor-capsule-1-handle-a", InOrganization: true}},
 		},
 		{
-			name:     "runner inscrit hors de l'organisation : ne pas y toucher (R5)",
+			name:     "runner registered outside the organization: leave it alone (R5)",
 			capsules: []Capsule{off},
 			runners:  []Runner{{ID: 7, Name: "capsulor-capsule-1-handle-a", Ephemeral: true}},
 		},
 		{
-			name:     "le nom d'une capsule commence comme celui d'une autre, allumée : garder le runner",
+			name:     "a capsule's name starts like another one's, which is on: keep the runner",
 			capsules: []Capsule{off, {Name: "capsule-1-bis", PoweredOn: true, Handle: "handle-b"}},
 			runners:  []Runner{{ID: 7, Name: "capsulor-capsule-1-bis-handle-b", Ephemeral: true, InOrganization: true}},
 		},
 		{
-			name:     "plusieurs runners : supprimer chaque oublié, et lui seul",
+			name:     "several runners: delete each orphan, and only those",
 			capsules: []Capsule{off, {Name: "capsule-2", PoweredOn: true, Handle: "handle-b"}},
 			runners: []Runner{
 				ours,
@@ -150,13 +150,13 @@ func TestDecideOrphanRunners(t *testing.T) {
 			want: []int64{7, 9},
 		},
 		{
-			name:          "Forgejo muet : ne rien supprimer d'après une ancienne liste (R7)",
+			name:          "Forgejo silent: delete nothing based on an old list (R7)",
 			forgejoSilent: true,
 			capsules:      []Capsule{off},
 			runners:       []Runner{ours},
 		},
 		{
-			name:          "Proxmox muet : ne rien supprimer (R7)",
+			name:          "Proxmox silent: delete nothing (R7)",
 			proxmoxSilent: true,
 			capsules:      []Capsule{off},
 			runners:       []Runner{ours},
@@ -173,7 +173,7 @@ func TestDecideOrphanRunners(t *testing.T) {
 			}
 			got := Decide(config, observation).OrphanRunners
 			if !slices.Equal(got, test.want) {
-				t.Errorf("obtenu %v, attendu %v", got, test.want)
+				t.Errorf("got %v, want %v", got, test.want)
 			}
 		})
 	}

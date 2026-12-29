@@ -9,23 +9,23 @@ import (
 	"time"
 )
 
-const testUPID = "UPID:mon-noeud:0001:0002:0003:qmstart:134:capsulor@pve!test:"
+const testUPID = "UPID:my-node:0001:0002:0003:qmstart:134:capsulor@pve!test:"
 
-// newTaskClient relie un client à un faux Proxmox : une action rend testUPID, puis chaque lecture de la
-// tâche donne la réponse suivante de statuses, la dernière étant répétée.
+// newTaskClient connects a client to a fake Proxmox: an action returns testUPID, then each read of the
+// task gives the next answer from statuses, the last one being repeated.
 func newTaskClient(t *testing.T, wantPath string, statuses ...string) *Client {
 	t.Helper()
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == wantPath:
 			io.WriteString(w, `{"data": "`+testUPID+`"}`)
-		case r.Method == http.MethodGet && r.URL.Path == "/api2/json/nodes/mon-noeud/tasks/"+testUPID+"/status":
+		case r.Method == http.MethodGet && r.URL.Path == "/api2/json/nodes/my-node/tasks/"+testUPID+"/status":
 			io.WriteString(w, statuses[0])
 			if len(statuses) > 1 {
 				statuses = statuses[1:]
 			}
 		default:
-			t.Errorf("appel inattendu : %s %s", r.Method, r.URL.Path)
+			t.Errorf("unexpected call: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
 		}
 	})
@@ -41,24 +41,24 @@ func TestActions(t *testing.T) {
 		action func(*Client) error
 	}{
 		{
-			name:   "revenir à l'état propre",
-			path:   "/api2/json/nodes/mon-noeud/qemu/134/snapshot/propre/rollback",
-			action: func(c *Client) error { return c.Rollback(context.Background(), 134, "propre") },
+			name:   "return to the clean state",
+			path:   "/api2/json/nodes/my-node/qemu/134/snapshot/clean/rollback",
+			action: func(c *Client) error { return c.Rollback(context.Background(), 134, "clean") },
 		},
 		{
 			name:   "allumer",
-			path:   "/api2/json/nodes/mon-noeud/qemu/134/status/start",
+			path:   "/api2/json/nodes/my-node/qemu/134/status/start",
 			action: func(c *Client) error { return c.Start(context.Background(), 134) },
 		},
 		{
-			name:   "éteindre tout de suite (R9)",
-			path:   "/api2/json/nodes/mon-noeud/qemu/134/status/stop",
+			name:   "power off at once (R9)",
+			path:   "/api2/json/nodes/my-node/qemu/134/status/stop",
 			action: func(c *Client) error { return c.Stop(context.Background(), 134) },
 		},
 	}
 
 	for _, test := range tests {
-		t.Run(test.name+" : attendre la fin de la tâche", func(t *testing.T) {
+		t.Run(test.name+": wait for the end of the task", func(t *testing.T) {
 			client := newTaskClient(t, test.path,
 				`{"data": {"status": "running"}}`,
 				`{"data": {"status": "running"}}`,
@@ -68,43 +68,43 @@ func TestActions(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		t.Run(test.name+" : la tâche échoue (P1)", func(t *testing.T) {
-			client := newTaskClient(t, test.path, `{"data": {"status": "stopped", "exitstatus": "disque plein"}}`)
+		t.Run(test.name+": the task fails (P1)", func(t *testing.T) {
+			client := newTaskClient(t, test.path, `{"data": {"status": "stopped", "exitstatus": "disk full"}}`)
 			err := test.action(client)
 			if err == nil {
-				t.Fatal("aucune erreur")
+				t.Fatal("no error")
 			}
-			if !strings.Contains(err.Error(), "disque plein") {
-				t.Errorf("la raison de Proxmox manque dans l'erreur : %v", err)
+			if !strings.Contains(err.Error(), "disk full") {
+				t.Errorf("Proxmox's reason is missing from the error: %v", err)
 			}
 		})
 	}
 }
 
-// Une tâche au résultat inconnu ne vaut jamais un succès : la VM ne serait peut-être pas propre (R1).
+// A task with an unknown result is never a success: the VM might not be clean (R1).
 func TestTaskErrors(t *testing.T) {
 	tests := []struct {
 		name   string
 		status string
 	}{
-		{name: "tâche finie sans résultat", status: `{"data": {"status": "stopped"}}`},
-		{name: "réponse sans données", status: `{"data": null}`},
-		{name: "réponse illisible", status: `<html></html>`},
+		{name: "task finished without a result", status: `{"data": {"status": "stopped"}}`},
+		{name: "response without data", status: `{"data": null}`},
+		{name: "unreadable response", status: `<html></html>`},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			client := newTaskClient(t, "/api2/json/nodes/mon-noeud/qemu/134/status/start", test.status)
+			client := newTaskClient(t, "/api2/json/nodes/my-node/qemu/134/status/start", test.status)
 			client.taskTimeout = 200 * time.Millisecond
 			if err := client.Start(context.Background(), 134); err == nil {
-				t.Error("aucune erreur")
+				t.Error("no error")
 			}
 		})
 	}
 }
 
 func TestTaskNeverEnds(t *testing.T) {
-	client := newTaskClient(t, "/api2/json/nodes/mon-noeud/qemu/134/status/start", `{"data": {"status": "running"}}`)
+	client := newTaskClient(t, "/api2/json/nodes/my-node/qemu/134/status/start", `{"data": {"status": "running"}}`)
 	client.taskTimeout = 50 * time.Millisecond
 
 	done := make(chan error, 1)
@@ -112,10 +112,10 @@ func TestTaskNeverEnds(t *testing.T) {
 	select {
 	case err := <-done:
 		if err == nil {
-			t.Error("aucune erreur pour une tâche sans fin")
+			t.Error("no error for an endless task")
 		}
 	case <-time.After(3 * time.Second):
-		t.Error("l'attente ne s'arrête pas")
+		t.Error("the wait does not stop")
 	}
 }
 
@@ -125,21 +125,21 @@ func TestActionRefused(t *testing.T) {
 		status int
 		body   string
 	}{
-		{name: "accès refusé", status: http.StatusForbidden, body: `{"data": "` + testUPID + `"}`},
-		{name: "numéro de tâche absent", status: http.StatusOK, body: `{"data": null}`},
+		{name: "access denied", status: http.StatusForbidden, body: `{"data": "` + testUPID + `"}`},
+		{name: "missing task ID", status: http.StatusOK, body: `{"data": null}`},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodPost {
-					t.Errorf("appel inattendu : %s %s", r.Method, r.URL.Path)
+					t.Errorf("unexpected call: %s %s", r.Method, r.URL.Path)
 				}
 				w.WriteHeader(test.status)
 				io.WriteString(w, test.body)
 			})
 			if err := client.Start(context.Background(), 134); err == nil {
-				t.Error("aucune erreur")
+				t.Error("no error")
 			}
 		})
 	}

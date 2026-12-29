@@ -13,7 +13,7 @@ import (
 	"github.com/Florian418/capsulor/internal/proxmox"
 )
 
-// journal note les actions reçues, et fait échouer celles qu'on lui désigne.
+// journal records the actions received, and fails the ones it is told to.
 type journal struct {
 	calls []string
 	fail  map[string]bool
@@ -25,7 +25,7 @@ func (j *journal) record(call string) error {
 	}
 	j.calls = append(j.calls, call)
 	if j.fail[call] {
-		return errors.New("échec simulé : " + call)
+		return errors.New("simulated failure:" + call)
 	}
 	return nil
 }
@@ -47,25 +47,25 @@ func (f *fakeForge) Runners(context.Context) ([]decision.Runner, error) {
 }
 
 func (f *fakeForge) CreateRunner(_ context.Context, name string) (forgejo.Registration, error) {
-	if err := f.journal.record("créer " + name); err != nil {
+	if err := f.journal.record("create " + name); err != nil {
 		return forgejo.Registration{}, err
 	}
-	return forgejo.Registration{ID: 7, UUID: "uuid-a", Token: "jeton-a"}, nil
+	return forgejo.Registration{ID: 7, UUID: "uuid-a", Token: "secret-a"}, nil
 }
 
 func (f *fakeForge) DeleteRunner(_ context.Context, id int64) error {
-	return f.journal.record(fmt.Sprintf("supprimer %d", id))
+	return f.journal.record(fmt.Sprintf("delete %d", id))
 }
 
 type fakeHypervisor struct {
-	states  map[int]proxmox.State // une VM absente de la liste donne une erreur
-	denied  map[int]bool          // VM sur lesquelles le jeton n'a pas les droits
+	states  map[int]proxmox.State // a VM missing from the list gives an error
+	denied  map[int]bool          // VMs on which the token has no privileges
 	journal *journal
 }
 
 func (f *fakeHypervisor) CheckPermissions(_ context.Context, vmid int) error {
 	if f.denied[vmid] {
-		return fmt.Errorf("droits de la VM %d", vmid)
+		return fmt.Errorf("privileges of VM %d", vmid)
 	}
 	return nil
 }
@@ -73,30 +73,30 @@ func (f *fakeHypervisor) CheckPermissions(_ context.Context, vmid int) error {
 func (f *fakeHypervisor) State(_ context.Context, vmid int) (proxmox.State, error) {
 	state, exists := f.states[vmid]
 	if !exists {
-		return proxmox.State{}, errors.New("VM muette")
+		return proxmox.State{}, errors.New("VM silent")
 	}
 	return state, nil
 }
 
 func (f *fakeHypervisor) Rollback(_ context.Context, vmid int, snapshot string) error {
-	return f.journal.record(fmt.Sprintf("remettre à neuf %d %s", vmid, snapshot))
+	return f.journal.record(fmt.Sprintf("roll back %d %s", vmid, snapshot))
 }
 
 func (f *fakeHypervisor) Start(_ context.Context, vmid int) error {
-	return f.journal.record(fmt.Sprintf("allumer %d", vmid))
+	return f.journal.record(fmt.Sprintf("start %d", vmid))
 }
 
 func (f *fakeHypervisor) Stop(_ context.Context, vmid int) error {
-	return f.journal.record(fmt.Sprintf("éteindre %d", vmid))
+	return f.journal.record(fmt.Sprintf("stop %d", vmid))
 }
 
 func (f *fakeHypervisor) WriteFile(_ context.Context, vmid int, path, content string) error {
-	return f.journal.record(fmt.Sprintf("écrire %d %s %q", vmid, path, content))
+	return f.journal.record(fmt.Sprintf("write %d %s %q", vmid, path, content))
 }
 
 var (
-	capsule1    = Capsule{Name: "capsule-1", VMID: 134, Snapshot: "propre"}
-	capsule1Bis = Capsule{Name: "capsule-1-bis", VMID: 135, Snapshot: "propre"}
+	capsule1    = Capsule{Name: "capsule-1", VMID: 134, Snapshot: "clean"}
+	capsule1Bis = Capsule{Name: "capsule-1-bis", VMID: 135, Snapshot: "clean"}
 )
 
 func newTestCycle(forge Forge, hypervisor Hypervisor, capsules []Capsule) *Cycle {

@@ -10,7 +10,7 @@ import (
 	"github.com/Florian418/capsulor/internal/decision"
 )
 
-// synctest fournit une horloge simulée : ces tests ne durent pas vraiment plusieurs secondes.
+// synctest provides a simulated clock: these tests do not really last several seconds.
 
 type countingForge struct {
 	*fakeForge
@@ -39,15 +39,15 @@ func TestRunRepeats(t *testing.T) {
 		select {
 		case <-done:
 		default:
-			t.Fatal("la boucle ne s'arrête pas")
+			t.Fatal("the loop does not stop")
 		}
 		if forge.passes != 3 {
-			t.Errorf("%d passages en 25 secondes, attendu 3 (à 0, 10 et 20 secondes)", forge.passes)
+			t.Errorf("%d cycles in 25 seconds, want 3 (at 0, 10 and 20 seconds)", forge.passes)
 		}
 	})
 }
 
-// slowHypervisor met 5 secondes à remettre une VM à neuf, sauf si on l'interrompt.
+// slowHypervisor takes 5 seconds to reset a VM, unless it is interrupted.
 type slowHypervisor struct{ *fakeHypervisor }
 
 func (h slowHypervisor) Rollback(ctx context.Context, vmid int, snapshot string) error {
@@ -69,7 +69,7 @@ func TestRunFinishesPassBeforeStopping(t *testing.T) {
 		s.cycle.Run(ctx, 10*time.Second)
 
 		if want := []string{callRollback, callStart, callCreate}; !slices.Equal(s.journal.calls, want) {
-			t.Errorf("obtenu %q, attendu %q : un lancement commencé doit aller au bout", s.journal.calls, want)
+			t.Errorf("got %q, want %q: a launch that has started must run to its end", s.journal.calls, want)
 		}
 	})
 }

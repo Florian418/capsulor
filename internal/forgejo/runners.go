@@ -9,35 +9,35 @@ import (
 	"github.com/Florian418/capsulor/internal/decision"
 )
 
-// runner reprend les champs utiles d'une réponse de Forgejo.
+// runner holds the useful fields of a Forgejo response.
 type runner struct {
 	ID        int64    `json:"id"`
 	Name      string   `json:"name"`
 	Labels    []string `json:"labels"`
 	Ephemeral bool     `json:"ephemeral"`
-	OwnerID   int64    `json:"owner_id"` // organisation du runner ; zéro pour un runner de l'instance ou d'un dépôt
+	OwnerID   int64    `json:"owner_id"` // the runner's organization; zero for a runner of the instance or of a repository
 }
 
-// Runners donne les runners de l'organisation et ceux de toute l'instance. Forgejo les livre page par
-// page : une liste incomplète est une erreur, car elle pourrait cacher un runner étranger.
+// Runners returns the runners of the organization and those of the whole instance. Forgejo delivers them
+// page by page: an incomplete list is an error, because it could hide a foreign runner.
 func (c *Client) Runners(ctx context.Context) ([]decision.Runner, error) {
 	var all []decision.Runner
 	for page := 1; ; page++ {
 		runners, total, err := c.runnersPage(ctx, page)
 		if err != nil {
-			return nil, fmt.Errorf("lecture des runners, page %d : %w", page, err)
+			return nil, fmt.Errorf("reading runners, page %d: %w", page, err)
 		}
 		all = append(all, runners...)
 		if len(all) >= total {
 			return all, nil
 		}
 		if len(runners) == 0 {
-			return nil, fmt.Errorf("lecture des runners : %d reçus sur %d annoncés", len(all), total)
+			return nil, fmt.Errorf("reading runners: received %d of %d announced", len(all), total)
 		}
 	}
 }
 
-// runnersPage lit une page, et le nombre total de runners annoncé par Forgejo.
+// runnersPage reads one page, and the total number of runners announced by Forgejo.
 func (c *Client) runnersPage(ctx context.Context, page int) ([]decision.Runner, int, error) {
 	var received []runner
 	header, err := c.get(ctx, fmt.Sprintf("?visible=true&limit=50&page=%d", page), &received)
@@ -46,13 +46,13 @@ func (c *Client) runnersPage(ctx context.Context, page int) ([]decision.Runner, 
 	}
 	total, err := strconv.Atoi(header.Get("X-Total-Count"))
 	if err != nil {
-		return nil, 0, errors.New("nombre total de runners absent ou illisible")
+		return nil, 0, errors.New("missing or unreadable total number of runners")
 	}
 
 	var runners []decision.Runner
 	for _, runner := range received {
 		if runner.ID == 0 {
-			return nil, 0, errors.New("id absent")
+			return nil, 0, errors.New("missing id")
 		}
 		runners = append(runners, decision.Runner{
 			ID:             runner.ID,

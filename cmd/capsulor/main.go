@@ -1,4 +1,4 @@
-// Capsulor donne à chaque job de Forgejo Actions une VM Proxmox remise à neuf, puis l'éteint.
+// Capsulor gives every Forgejo Actions job a freshly reset Proxmox VM, then powers it off.
 package main
 
 import (
@@ -28,11 +28,11 @@ func main() {
 	os.Exit(run(ctx, os.Args[1:], os.Stdout))
 }
 
-// run démarre Capsulor et rend son code de sortie. Les journaux vont dans output, une ligne JSON chacun.
+// run starts Capsulor and returns its exit code. Logs go to output, one JSON line each.
 func run(ctx context.Context, arguments []string, output io.Writer) int {
 	flags := flag.NewFlagSet("capsulor", flag.ContinueOnError)
 	flags.SetOutput(output)
-	path := flags.String("config", "/etc/capsulor/config.json", "fichier de configuration")
+	path := flags.String("config", "/etc/capsulor/config.json", "configuration file")
 	if err := flags.Parse(arguments); err != nil {
 		return 2
 	}
@@ -40,42 +40,42 @@ func run(ctx context.Context, arguments []string, output io.Writer) int {
 
 	loaded, err := config.Load(*path)
 	if err != nil {
-		logger.Error("démarrage impossible", "error", err)
+		logger.Error("cannot start", "error", err)
 		return 1
 	}
 	loop, err := connect(loaded, logger)
 	if err != nil {
-		logger.Error("démarrage impossible", "error", err)
+		logger.Error("cannot start", "error", err)
 		return 1
 	}
 	if err := loop.Check(ctx); err != nil {
-		logger.Error("démarrage impossible : Forgejo ou Proxmox ne répond pas comme prévu", "error", err)
+		logger.Error("cannot start: Forgejo or Proxmox did not answer as expected", "error", err)
 		return 1
 	}
 
-	logger.Info("Capsulor démarre", "organization", loaded.Forgejo.Organization, "labels", loaded.Labels, "capsules", len(loaded.Capsules))
+	logger.Info("Capsulor starting", "organization", loaded.Forgejo.Organization, "labels", loaded.Labels, "capsules", len(loaded.Capsules))
 	loop.Run(ctx, time.Duration(loaded.Delays.Interval))
-	logger.Info("Capsulor s'arrête")
+	logger.Info("Capsulor stopping")
 	return 0
 }
 
-// connect relie la boucle aux vrais Forgejo et Proxmox.
+// connect links the loop to the real Forgejo and Proxmox.
 func connect(loaded config.Config, logger *slog.Logger) (*cycle.Cycle, error) {
 	forgejoToken, err := config.ReadToken(loaded.Forgejo.TokenFile)
 	if err != nil {
-		return nil, fmt.Errorf("jeton de Forgejo : %w", err)
+		return nil, fmt.Errorf("Forgejo token: %w", err)
 	}
 	proxmoxToken, err := config.ReadToken(loaded.Proxmox.TokenFile)
 	if err != nil {
-		return nil, fmt.Errorf("jeton de Proxmox : %w", err)
+		return nil, fmt.Errorf("Proxmox token: %w", err)
 	}
 	forgejoTransport, err := newTransport(loaded.Forgejo.CAFile)
 	if err != nil {
-		return nil, fmt.Errorf("autorité de Forgejo : %w", err)
+		return nil, fmt.Errorf("Forgejo CA: %w", err)
 	}
 	proxmoxTransport, err := newTransport(loaded.Proxmox.CAFile)
 	if err != nil {
-		return nil, fmt.Errorf("autorité de Proxmox : %w", err)
+		return nil, fmt.Errorf("Proxmox CA: %w", err)
 	}
 
 	forge := forgejo.New(loaded.Forgejo.URL, loaded.Forgejo.Organization, forgejoToken, forgejoTransport)
@@ -84,7 +84,7 @@ func connect(loaded config.Config, logger *slog.Logger) (*cycle.Cycle, error) {
 	return cycle.New(forge, hypervisor, limits, capsules, logger), nil
 }
 
-// settings traduit la configuration pour la décision et la boucle.
+// settings translates the configuration for the decision and the loop.
 func settings(loaded config.Config) (decision.Config, []cycle.Capsule) {
 	var capsules []cycle.Capsule
 	for _, capsule := range loaded.Capsules {
@@ -99,7 +99,7 @@ func settings(loaded config.Config) (decision.Config, []cycle.Capsule) {
 	}, capsules
 }
 
-// newTransport vérifie les certificats avec cette seule autorité, ou celles du système si caFile est vide.
+// newTransport checks certificates against this CA only, or the system CAs if caFile is empty.
 func newTransport(caFile string) (*http.Transport, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
@@ -112,7 +112,7 @@ func newTransport(caFile string) (*http.Transport, error) {
 	}
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM(content) {
-		return nil, fmt.Errorf("aucun certificat dans %s", caFile)
+		return nil, fmt.Errorf("no certificate in %s", caFile)
 	}
 	transport.TLSClientConfig.RootCAs = pool
 	return transport, nil

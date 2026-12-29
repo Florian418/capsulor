@@ -7,29 +7,29 @@ import (
 	"github.com/Florian418/capsulor/internal/forgejo"
 )
 
-// memory retient ce que ni Forgejo ni Proxmox ne disent. Elle disparaît si Capsulor redémarre : rien de
-// ce qu'elle contient n'est nécessaire à la sécurité.
+// memory holds what neither Forgejo nor Proxmox can tell. It is lost when Capsulor restarts: nothing in
+// it is needed for safety.
 type memory struct {
-	occupancies     map[string]*occupancy // par nom de capsule
-	capsuleFailures map[string]failure    // par nom de capsule
-	attemptFailures map[string]failure    // par handle
+	occupancies     map[string]*occupancy // by capsule name
+	capsuleFailures map[string]failure    // by capsule name
+	attemptFailures map[string]failure    // by handle
 }
 
-// occupancy (occupation) suit une tentative confiée à une capsule.
+// occupancy tracks an attempt handed to a capsule.
 type occupancy struct {
 	handle          string
 	registration    forgejo.Registration
-	recovered       bool // capsule trouvée déjà allumée, et non lancée par ce processus
+	recovered       bool // capsule found already powered on, not launched by this process
 	recoveredCycles int
-	depositedAt     time.Time // zéro tant que le jeton n'est pas déposé
-	finishedAt      time.Time // première observation de la fin du job ; zéro avant
+	depositedAt     time.Time // zero until the token is deposited
+	finishedAt      time.Time // first time the job was seen finished; zero before
 }
 
-// ending (fin) décrit une capsule qui vient de s'éteindre, avec l'état de sa tentative à ce moment.
+// ending describes a capsule that has just powered off, with the status of its attempt at that moment.
 type ending struct {
 	capsule string
 	handle  string
-	status  decision.AttemptStatus // vide si le job est fini
+	status  decision.AttemptStatus // empty if the job is finished
 }
 
 type failure struct {
@@ -45,24 +45,24 @@ func newMemory() *memory {
 	}
 }
 
-// launched note qu'une capsule remise à neuf vient d'être allumée pour cette tentative.
+// launched records that a freshly reset capsule has just been powered on for this attempt.
 func (m *memory) launched(capsule, handle string, registration forgejo.Registration) {
 	m.occupancies[capsule] = &occupancy{handle: handle, registration: registration}
 	delete(m.capsuleFailures, capsule)
 }
 
-// deposited note l'heure du dépôt du jeton dans une capsule lancée.
+// deposited records when the token was deposited in a launched capsule.
 func (m *memory) deposited(capsule string, now time.Time) {
 	m.occupancies[capsule].depositedAt = now
 }
 
-// awaitsDeposit dit si la capsule, lancée par ce processus, n'a pas encore reçu son jeton.
+// awaitsDeposit tells whether the capsule, launched by this process, has not received its token yet.
 func (m *memory) awaitsDeposit(capsule string) bool {
 	current := m.occupancies[capsule]
 	return current != nil && !current.recovered && current.depositedAt.IsZero()
 }
 
-// handle donne la tentative confiée à une capsule, vide si elle est inconnue.
+// handle returns the attempt handed to a capsule, empty if unknown.
 func (m *memory) handle(capsule string) string {
 	if current := m.occupancies[capsule]; current != nil {
 		return current.handle
@@ -70,7 +70,7 @@ func (m *memory) handle(capsule string) string {
 	return ""
 }
 
-// registration donne le runner d'une capsule qui attend son jeton.
+// registration returns the runner of a capsule waiting for its token.
 func (m *memory) registration(capsule string) forgejo.Registration {
 	return m.occupancies[capsule].registration
 }
@@ -83,8 +83,8 @@ func (m *memory) attemptFailed(handle string, now time.Time) {
 	m.attemptFailures[handle] = failure{count: m.attemptFailures[handle].count + 1, last: now}
 }
 
-// complete ajoute à l'observation l'occupant, les durées et les échecs, et met la mémoire à jour. Elle rend
-// les capsules qui viennent de s'éteindre.
+// complete adds the occupant, the durations and the failures to the observation, and updates the memory.
+// It returns the capsules that have just powered off.
 func (m *memory) complete(observation *decision.Observation, now time.Time) []ending {
 	var endings []ending
 	statuses := map[string]decision.AttemptStatus{}
@@ -117,7 +117,7 @@ func (m *memory) complete(observation *decision.Observation, now time.Time) []en
 	return endings
 }
 
-// followOccupied met à jour le suivi d'une capsule allumée, puis le recopie dans l'observation.
+// followOccupied updates the tracking of a powered-on capsule, then copies it into the observation.
 func (m *memory) followOccupied(capsule *decision.Capsule, forgejoOK bool, statuses map[string]decision.AttemptStatus, now time.Time) {
 	current := m.occupancies[capsule.Name]
 	if current == nil {
@@ -138,7 +138,7 @@ func (m *memory) followOccupied(capsule *decision.Capsule, forgejoOK bool, statu
 	capsule.SinceFinished = elapsed(current.finishedAt, now)
 }
 
-// update tient compte de l'état de la tentative donné par Forgejo ; vide, elle est finie.
+// update applies the attempt status given by Forgejo; empty means finished.
 func (o *occupancy) update(status decision.AttemptStatus, now time.Time) {
 	if o.recovered && status == decision.Waiting {
 		o.recoveredCycles++
@@ -150,8 +150,8 @@ func (o *occupancy) update(status decision.AttemptStatus, now time.Time) {
 	}
 }
 
-// release oublie l'occupant d'une capsule éteinte. Si sa tentative attend encore, ce lancement a échoué,
-// quelle qu'en soit la raison. Le résultat est vide si la capsule n'avait pas d'occupant.
+// release forgets the occupant of a powered-off capsule. If its attempt is still waiting, this launch
+// failed, whatever the reason. The result is empty if the capsule had no occupant.
 func (m *memory) release(capsule string, statuses map[string]decision.AttemptStatus, now time.Time) []ending {
 	previous := m.occupancies[capsule]
 	if previous == nil {
@@ -169,7 +169,7 @@ func (f failure) since(now time.Time) decision.Failures {
 	return decision.Failures{Count: f.count, SinceLast: elapsed(f.last, now)}
 }
 
-// elapsed donne le temps écoulé depuis un moment, ou zéro s'il n'a pas eu lieu.
+// elapsed returns the time since a moment, or zero if it never happened.
 func elapsed(moment, now time.Time) time.Duration {
 	if moment.IsZero() {
 		return 0

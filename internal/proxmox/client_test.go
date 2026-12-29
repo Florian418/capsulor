@@ -10,26 +10,26 @@ import (
 	"time"
 )
 
-const testToken = "capsulor@pve!test=jeton-de-test"
+const testToken = "capsulor@pve!test=secret-for-tests"
 
-// newTestClient relie un client à un faux Proxmox, qui répond avec handler.
+// newTestClient connects a client to a fake Proxmox that answers with handler.
 func newTestClient(t *testing.T, handler http.HandlerFunc) *Client {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	return New(server.URL, "mon-noeud", testToken, http.DefaultTransport)
+	return New(server.URL, "my-node", testToken, http.DefaultTransport)
 }
 
 func TestStateRequest(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
-			t.Errorf("méthode %s, attendu GET", r.Method)
+			t.Errorf("method %s, want GET", r.Method)
 		}
-		if want := "/api2/json/nodes/mon-noeud/qemu/134/status/current"; r.URL.Path != want {
-			t.Errorf("chemin %s, attendu %s", r.URL.Path, want)
+		if want := "/api2/json/nodes/my-node/qemu/134/status/current"; r.URL.Path != want {
+			t.Errorf("path %s, want %s", r.URL.Path, want)
 		}
 		if got := r.Header.Get("Authorization"); got != "PVEAPIToken="+testToken {
-			t.Errorf("en-tête Authorization %q", got)
+			t.Errorf("Authorization header %q", got)
 		}
 		io.WriteString(w, `{"data": {"status": "stopped", "uptime": 0}}`)
 	})
@@ -45,12 +45,12 @@ func TestState(t *testing.T) {
 		want State
 	}{
 		{
-			name: "VM éteinte",
+			name: "VM off",
 			body: `{"data": {"vmid": 134, "name": "runner", "status": "stopped", "uptime": 0}}`,
 			want: State{},
 		},
 		{
-			name: "VM allumée depuis 90 secondes",
+			name: "VM on for 90 seconds",
 			body: `{"data": {"vmid": 134, "name": "runner", "status": "running", "uptime": 90}}`,
 			want: State{PoweredOn: true, Uptime: 90 * time.Second},
 		},
@@ -66,25 +66,25 @@ func TestState(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got != test.want {
-				t.Errorf("obtenu %+v, attendu %+v", got, test.want)
+				t.Errorf("got %+v, want %+v", got, test.want)
 			}
 		})
 	}
 }
 
-// Une réponse douteuse doit donner une erreur : « éteinte » par défaut ferait croire la capsule libre (R7).
+// A doubtful answer must give an error: "off" by default would make the capsule look free (R7).
 func TestStateErrors(t *testing.T) {
 	tests := []struct {
 		name   string
 		status int
 		body   string
 	}{
-		{name: "accès refusé", status: http.StatusForbidden, body: `{"data": {"status": "stopped", "uptime": 0}}`},
-		{name: "VM inexistante", status: http.StatusInternalServerError, body: `{"data": null}`},
-		{name: "réponse sans données", status: http.StatusOK, body: `{"data": null}`},
-		{name: "réponse coupée", status: http.StatusOK, body: `{"data": {"status": "stopped", "uptime": 0}`},
-		{name: "état inconnu", status: http.StatusOK, body: `{"data": {"status": "autre", "uptime": 0}}`},
-		{name: "VM allumée, durée absente", status: http.StatusOK, body: `{"data": {"status": "running"}}`},
+		{name: "access denied", status: http.StatusForbidden, body: `{"data": {"status": "stopped", "uptime": 0}}`},
+		{name: "VM does not exist", status: http.StatusInternalServerError, body: `{"data": null}`},
+		{name: "response without data", status: http.StatusOK, body: `{"data": null}`},
+		{name: "truncated response", status: http.StatusOK, body: `{"data": {"status": "stopped", "uptime": 0}`},
+		{name: "unknown state", status: http.StatusOK, body: `{"data": {"status": "other", "uptime": 0}}`},
+		{name: "VM on, missing uptime", status: http.StatusOK, body: `{"data": {"status": "running"}}`},
 	}
 
 	for _, test := range tests {
@@ -95,10 +95,10 @@ func TestStateErrors(t *testing.T) {
 			})
 			got, err := client.State(context.Background(), 134)
 			if err == nil {
-				t.Fatalf("aucune erreur, obtenu %+v", got)
+				t.Fatalf("no error, got %+v", got)
 			}
-			if strings.Contains(err.Error(), "jeton-de-test") {
-				t.Errorf("le jeton apparaît dans l'erreur : %v", err)
+			if strings.Contains(err.Error(), "secret-for-tests") {
+				t.Errorf("the token appears in the error: %v", err)
 			}
 		})
 	}
@@ -106,20 +106,20 @@ func TestStateErrors(t *testing.T) {
 
 func TestStateRefusesRedirect(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/ailleurs" {
-			t.Error("redirection suivie : le jeton est parti à une autre adresse")
+		if r.URL.Path == "/elsewhere" {
+			t.Error("redirect followed: the token went to another address")
 			return
 		}
-		http.Redirect(w, r, "/ailleurs", http.StatusFound)
+		http.Redirect(w, r, "/elsewhere", http.StatusFound)
 	})
 	if _, err := client.State(context.Background(), 134); err == nil {
-		t.Error("aucune erreur pour une redirection")
+		t.Error("no error for a redirect")
 	}
 }
 
 func TestStateProxmoxDown(t *testing.T) {
-	client := New("http://127.0.0.1:0", "mon-noeud", testToken, http.DefaultTransport)
+	client := New("http://127.0.0.1:0", "my-node", testToken, http.DefaultTransport)
 	if _, err := client.State(context.Background(), 134); err == nil {
-		t.Error("aucune erreur alors que Proxmox est injoignable")
+		t.Error("no error although Proxmox is unreachable")
 	}
 }

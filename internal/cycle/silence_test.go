@@ -9,30 +9,30 @@ import (
 	"github.com/Florian418/capsulor/internal/proxmox"
 )
 
-// Une panne d'une heure donnait 360 fois le même avertissement, un par passage.
+// A one-hour outage used to give the same warning 360 times, once per cycle.
 func TestRunOnceLogsEachOutageOnce(t *testing.T) {
-	const failure = "observation incomplète"
-	const recovery = "Forgejo et Proxmox répondent de nouveau"
+	const failure = "incomplete observation"
+	const recovery = "Forgejo and Proxmox are answering again"
 
 	s := newScene(t)
 	s.forge.attempts = nil
 	steps := []struct {
 		name          string
 		after         time.Duration
-		forgejo       string // erreur de Forgejo, vide s'il répond
+		forgejo       string // Forgejo's error, empty if it answers
 		proxmoxSilent bool
-		want          []string // vide : rien au journal
+		want          []string // empty: nothing in the log
 	}{
-		{name: "tout répond"},
-		{name: "Forgejo se tait", after: 10 * time.Second, forgejo: "connexion refusée", want: []string{failure, "connexion refusée"}},
-		{name: "toujours muet, avec une autre erreur", after: 20 * time.Second, forgejo: "délai dépassé"},
-		{name: "Proxmox se tait aussi", after: 30 * time.Second, forgejo: "délai dépassé", proxmoxSilent: true, want: []string{failure, "délai dépassé", "VM muette"}},
-		{name: "les deux toujours muets", after: 40 * time.Second, forgejo: "délai dépassé", proxmoxSilent: true},
-		{name: "Forgejo revient seul", after: 50 * time.Second, proxmoxSilent: true, want: []string{failure, "VM muette"}},
-		{name: "tout revient", after: 70 * time.Second, want: []string{recovery, "duration=1m0s"}},
-		{name: "tout répond encore", after: 80 * time.Second},
-		{name: "nouvelle panne", after: 100 * time.Second, proxmoxSilent: true, want: []string{failure, "VM muette"}},
-		{name: "nouveau retour", after: 105 * time.Second, want: []string{recovery, "duration=5s"}},
+		{name: "everyone answers"},
+		{name: "Forgejo goes silent", after: 10 * time.Second, forgejo: "connection refused", want: []string{failure, "connection refused"}},
+		{name: "still silent, with another error", after: 20 * time.Second, forgejo: "timed out"},
+		{name: "Proxmox goes silent too", after: 30 * time.Second, forgejo: "timed out", proxmoxSilent: true, want: []string{failure, "timed out", "VM silent"}},
+		{name: "both still silent", after: 40 * time.Second, forgejo: "timed out", proxmoxSilent: true},
+		{name: "Forgejo comes back alone", after: 50 * time.Second, proxmoxSilent: true, want: []string{failure, "VM silent"}},
+		{name: "everyone comes back", after: 70 * time.Second, want: []string{recovery, "duration=1m0s"}},
+		{name: "everyone still answers", after: 80 * time.Second},
+		{name: "new outage", after: 100 * time.Second, proxmoxSilent: true, want: []string{failure, "VM silent"}},
+		{name: "back again", after: 105 * time.Second, want: []string{recovery, "duration=5s"}},
 	}
 
 	for _, step := range steps {
@@ -48,11 +48,11 @@ func TestRunOnceLogsEachOutageOnce(t *testing.T) {
 			}
 		})
 		if lines := strings.Count(output, "\n"); lines != min(len(step.want), 1) {
-			t.Errorf("%s : %d ligne(s) au journal, attendu %d :\n%s", step.name, lines, min(len(step.want), 1), output)
+			t.Errorf("%s: %d log line(s), want %d:\n%s", step.name, lines, min(len(step.want), 1), output)
 		}
 		for _, want := range step.want {
 			if !strings.Contains(output, want) {
-				t.Errorf("%s : %q manque :\n%s", step.name, want, output)
+				t.Errorf("%s: %q missing:\n%s", step.name, want, output)
 			}
 		}
 	}

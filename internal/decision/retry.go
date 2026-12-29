@@ -7,18 +7,18 @@ const (
 	maxRetryDelay   = time.Hour
 )
 
-// Failures (échecs) compte les échecs de suite d'une capsule ou d'une tentative.
+// Failures counts the consecutive failures of a capsule or an attempt.
 type Failures struct {
 	Count     int
-	SinceLast time.Duration // temps écoulé depuis le dernier échec
+	SinceLast time.Duration // time since the last failure
 }
 
-// mustWait dit s'il est trop tôt pour réessayer.
+// mustWait tells whether it is too early to try again.
 func (f Failures) mustWait() bool {
 	return f.SinceLast < retryDelay(f.Count)
 }
 
-// retryDelay donne l'attente avant un nouvel essai : 1, 2, 4… minutes, au plus 1 heure.
+// retryDelay returns the wait before another try: 1, 2, 4… minutes, 1 hour at most.
 func retryDelay(count int) time.Duration {
 	if count == 0 {
 		return 0

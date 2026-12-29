@@ -8,17 +8,17 @@ import (
 	"strings"
 )
 
-// privileges sont les droits nécessaires sur chaque capsule.
+// privileges are the ones needed on each capsule.
 var privileges = []string{"VM.Audit", "VM.PowerMgmt", "VM.Snapshot.Rollback", "VM.GuestAgent.FileWrite"}
 
-// CheckPermissions vérifie que le jeton a tous les droits nécessaires sur une VM, sans rien modifier.
+// CheckPermissions verifies that the token has every privilege needed on a VM, without changing anything.
 func (c *Client) CheckPermissions(ctx context.Context, vmid int) error {
 	path := fmt.Sprintf("/vms/%d", vmid)
-	// Le nombre associé à un droit dit s'il se transmet aux chemins plus bas : sa présence suffit.
+	// The number attached to a privilege tells whether it propagates to lower paths: its presence is enough.
 	var granted map[string]map[string]int
 	address := c.apiURL + "/access/permissions?path=" + url.QueryEscape(path)
 	if err := c.callURL(ctx, http.MethodGet, address, nil, &granted); err != nil {
-		return fmt.Errorf("lecture des droits sur la VM %d : %w", vmid, err)
+		return fmt.Errorf("reading privileges on VM %d: %w", vmid, err)
 	}
 
 	var missing []string
@@ -28,7 +28,7 @@ func (c *Client) CheckPermissions(ctx context.Context, vmid int) error {
 		}
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("droits manquants du jeton sur la VM %d : %s", vmid, strings.Join(missing, ", "))
+		return fmt.Errorf("the token lacks privileges on VM %d: %s", vmid, strings.Join(missing, ", "))
 	}
 	return nil
 }
