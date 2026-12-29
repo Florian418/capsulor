@@ -1,6 +1,6 @@
 # Capsulor — spécification
 
-Version 0.8, 23/12/2026. Statut : v1 en service.
+Version 0.9, 29/12/2026. Statut : v1 en service.
 
 Capsulor donne à chaque job de Forgejo Actions une VM Proxmox remise à neuf, puis l'éteint.
 
@@ -26,7 +26,7 @@ Capsulor donne à chaque job de Forgejo Actions une VM Proxmox remise à neuf, p
 - création, destruction et mise à jour des VM (OpenTofu et Ansible) ;
 - exécution des jobs (`forgejo-runner`) et file d'attente (Forgejo) ;
 - interface web, webhooks, autres forges, autres hyperviseurs ;
-- mesures pour Prometheus (page `/metrics`), prévues juste après la v1 ;
+- mesures pour Prometheus (page `/metrics`), prévues après la v1 ;
 - contrôle de la RAM de l'hôte (utile à partir de deux capsules).
 
 ## 3. Cas d'usage
@@ -209,7 +209,7 @@ Une ligne JSON par événement (`log/slog`) sur la sortie standard, reprise par 
 | `internal/cycle` | Boucle : observer, décider, agir | Forgejo et Proxmox simulés en mémoire, horloge simulée |
 | `cmd/capsulor` | Configuration, journaux, arrêt propre | Démarrage avec configuration valide et invalide |
 
-Bibliothèque standard de Go uniquement en v1. Noms du code et des paquets en anglais ; commentaires, noms des cas de test et documentation en français. Messages de commit en anglais.
+Bibliothèque standard de Go uniquement en v1. Noms du code et des paquets en anglais ; commentaires, noms des cas de test et documentation en français, sauf le README, en anglais. Messages de commit en anglais.
 
 Tests de mutation sur `internal/decision` à chaque commit : une erreur introduite volontairement doit faire échouer un test. Une erreur non détectée est corrigée par un test, ou justifiée si elle ne change pas le résultat. Outil : [Gremlins](https://github.com/go-gremlins/gremlins).
 
@@ -249,20 +249,4 @@ Essais à la main sur une VM réelle, le 22/12/2026 (Forgejo 15.0.14, Runner 13.
 - [x] Un runner `capsulor-…` d'une capsule inconnue ou d'une autre portée n'est pas supprimé. *Tests automatiques.*
 - [x] Forgejo ou Proxmox indisponible pendant une heure : aucune action en boucle, reprise normale ensuite. *Simulé, avec des jobs de 10 secondes et de 30 minutes ; essai réel du 23/12/2026, Forgejo arrêté 5 minutes.*
 - [x] Aucun jeton dans les journaux de Capsulor. *Tests automatiques.*
-- [x] Une seconde capsule s'ajoute par la configuration seule. *Simulé : deux jobs en même temps ; pas encore essayé avec deux VM réelles.*
-
-## 16. Plan de commits
-
-| N° | Contenu |
-|---|---|
-| 1 | Spécification et module Go |
-| 2 | Décision : cas normal, d'un job en attente à la capsule libre (R1 à R5, R10, R11) |
-| 3 | Décision : pannes et délais (R6, R7, P1 à P5, P8) |
-| 4 | Décision : reprise après redémarrage et nettoyage (P6, P7, § 8) |
-| 5 | Client Forgejo |
-| 6 | Client Proxmox |
-| 7 | Boucle complète sur Forgejo et Proxmox simulés |
-| 8 | Configuration, journaux, programme |
-| 9 | Corrections issues de l'essai réel |
-
-Les essais du § 14 précèdent le commit 2.
+- [x] Une seconde capsule s'ajoute par la configuration seule. *Simulé, puis essai réel du 25/12/2026 : deux jobs en même temps sur deux VM.*
