@@ -1,5 +1,7 @@
 # Capsulor
 
+[![CI](https://github.com/Florian418/capsulor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Florian418/capsulor/actions/workflows/ci.yml)
+
 Capsulor gives every Forgejo Actions job its own freshly reset Proxmox VM, then powers it off.
 
 A CI job runs code you do not fully control: dependencies, build scripts, third-party actions. On a permanent runner, whatever a job leaves behind is still there for the next one. With Capsulor, each job starts from the same clean snapshot, with a runner registration that is valid for that job only.
@@ -58,6 +60,12 @@ Download `capsulor-linux-amd64` and `SHA256SUMS` from the [latest release](https
 
 ```sh
 sha256sum -c SHA256SUMS
+```
+
+Releases after v1.0.0 also carry a signed provenance, which shows the commit and the workflow that built the binary:
+
+```sh
+gh attestation verify capsulor-linux-amd64 --repo Florian418/capsulor
 ```
 
 Or build it yourself:
@@ -200,7 +208,7 @@ mise run hook   # once per clone: scan for secrets and test before each push
 mise run test
 ```
 
-Versions are computed from the commit messages ([Conventional Commits](https://www.conventionalcommits.org)): `fix:` gives a patch, `feat:` a minor and `feat!:` a major version. A push to `main` that calls for one publishes a release.
+Versions are computed from the commit messages ([Conventional Commits](https://www.conventionalcommits.org)): `fix:` gives a patch, `feat:` a minor and `feat!:` a major version. A push to `main` that calls for one publishes a release, once the tests, the mutation tests and [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck) pass. govulncheck also runs every week.
 
 ## License
 

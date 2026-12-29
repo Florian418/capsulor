@@ -1,0 +1,22 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", ":semanticCommits"],
+  "timezone": "Europe/Paris",
+  "schedule": ["* 0-6 1 * *"],
+  "minimumReleaseAge": "7 days",
+  "packageRules": [
+    {
+      "description": "One pull request for all minor and patch updates of the tools",
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "matchDepNames": ["!go"],
+      "groupName": "tools"
+    },
+    {
+      "description": "The Go version is part of the binary: weekly, and fix publishes a release",
+      "matchManagers": ["mise"],
+      "matchDepNames": ["go"],
+      "schedule": ["* 0-6 * * 1"],
+      "semanticCommitType": "fix"
+    }
+  ]
+}

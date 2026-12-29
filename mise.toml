@@ -13,6 +13,17 @@ run = ["go vet ./...", "go test ./..."]
 description = "Look for secrets in the whole history"
 run = "gitleaks git --redact --verbose --no-banner ."
 
+[tasks.vulnerabilities]
+description = "Look for known flaws in the code and in Go itself"
+tools = { "go:golang.org/x/vuln/cmd/govulncheck" = "1.11.0" }
+run = "govulncheck ./..."
+
+# 100: an error that no test detects fails the task.
+[tasks.mutation]
+description = "Check that the tests of the decision logic detect errors"
+tools = { "go:github.com/go-gremlins/gremlins/cmd/gremlins" = "0.10.2" }
+run = "gremlins unleash ./internal/decision --threshold-efficacy 100 --threshold-mutant-coverage 100"
+
 [tasks.pre-push]
 description = "Checks run by the pre-push hook"
 depends = ["secrets", "test"]
@@ -26,10 +37,9 @@ description = "Build the Linux binary"
 env = { GOOS = "linux", GOARCH = "amd64", CGO_ENABLED = "0" }
 run = "go build -trimpath -o dist/capsulor-linux-amd64 ./cmd/capsulor"
 
-# CI only: the version is computed from the commit messages.
+# CI only, after build: the version is computed from the commit messages.
 [tasks.release]
 description = "Tag and publish a release if the commits call for one"
-depends = ["build"]
 tools = { node = "26.15.1" }
 run = [
   "cd dist && sha256sum capsulor-linux-amd64 > SHA256SUMS",
