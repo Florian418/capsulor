@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"capsulor/internal/proxmox"
+	"github.com/Florian418/capsulor/internal/proxmox"
 )
 
 // Une panne d'une heure donnait 360 fois le même avertissement, un par passage.

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/decision"
 )
 
 const testToken = "jeton-de-test"

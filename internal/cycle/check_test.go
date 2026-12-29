@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"capsulor/internal/proxmox"
+	"github.com/Florian418/capsulor/internal/proxmox"
 )
 
 func TestCheck(t *testing.T) {

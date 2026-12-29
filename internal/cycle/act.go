@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"slices"
 
-	"capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/decision"
 )
 
 // Fichiers attendus par la VM. La présence de readyFile déclenche le job : il est écrit en dernier.

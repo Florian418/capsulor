@@ -7,7 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/decision"
 )
 
 // synctest fournit une horloge simulée : ces tests ne durent pas vraiment plusieurs secondes.

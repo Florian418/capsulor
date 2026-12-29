@@ -8,9 +8,9 @@ import (
 	"log/slog"
 	"time"
 
-	"capsulor/internal/decision"
-	"capsulor/internal/forgejo"
-	"capsulor/internal/proxmox"
+	"github.com/Florian418/capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/forgejo"
+	"github.com/Florian418/capsulor/internal/proxmox"
 )
 
 // journal note les actions reçues, et fait échouer celles qu'on lui désigne.

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/decision"
 )
 
 // observe lit l'état réel. L'observation reste utilisable malgré une erreur : elle dit elle-même si

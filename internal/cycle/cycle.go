@@ -7,9 +7,9 @@ import (
 	"log/slog"
 	"time"
 
-	"capsulor/internal/decision"
-	"capsulor/internal/forgejo"
-	"capsulor/internal/proxmox"
+	"github.com/Florian418/capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/forgejo"
+	"github.com/Florian418/capsulor/internal/proxmox"
 )
 
 // Forge est ce dont la boucle a besoin de Forgejo.

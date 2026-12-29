@@ -15,11 +15,11 @@ import (
 	"syscall"
 	"time"
 
-	"capsulor/internal/config"
-	"capsulor/internal/cycle"
-	"capsulor/internal/decision"
-	"capsulor/internal/forgejo"
-	"capsulor/internal/proxmox"
+	"github.com/Florian418/capsulor/internal/config"
+	"github.com/Florian418/capsulor/internal/cycle"
+	"github.com/Florian418/capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/forgejo"
+	"github.com/Florian418/capsulor/internal/proxmox"
 )
 
 func main() {

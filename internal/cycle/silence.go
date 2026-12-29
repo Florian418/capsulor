@@ -3,7 +3,7 @@ package cycle
 import (
 	"time"
 
-	"capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/decision"
 )
 
 // silence retient qui ne répond plus. Sa valeur zéro : tout le monde répond.

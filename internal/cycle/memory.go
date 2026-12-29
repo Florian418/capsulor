@@ -3,8 +3,8 @@ package cycle
 import (
 	"time"
 
-	"capsulor/internal/decision"
-	"capsulor/internal/forgejo"
+	"github.com/Florian418/capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/forgejo"
 )
 
 // memory retient ce que ni Forgejo ni Proxmox ne disent. Elle disparaît si Capsulor redémarre : rien de

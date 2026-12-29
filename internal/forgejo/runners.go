@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/decision"
 )
 
 // runner reprend les champs utiles d'une réponse de Forgejo.

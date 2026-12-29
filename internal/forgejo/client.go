@@ -11,7 +11,7 @@ import (
 	"net/url"
 	"time"
 
-	"capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/decision"
 )
 
 // requestTimeout borne chaque appel, réponse comprise : un Forgejo bloqué ne doit pas bloquer Capsulor.

@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"capsulor/internal/decision"
-	"capsulor/internal/forgejo"
-	"capsulor/internal/proxmox"
+	"github.com/Florian418/capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/forgejo"
+	"github.com/Florian418/capsulor/internal/proxmox"
 )
 
 // outage place entre Capsulor et le monde simulé une panne de Forgejo ou de Proxmox. Le job déjà confié

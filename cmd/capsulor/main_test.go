@@ -18,9 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"capsulor/internal/config"
-	"capsulor/internal/cycle"
-	"capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/config"
+	"github.com/Florian418/capsulor/internal/cycle"
+	"github.com/Florian418/capsulor/internal/decision"
 )
 
 // platform simule Forgejo et Proxmox derrière un même serveur HTTPS, et note les actions reçues.

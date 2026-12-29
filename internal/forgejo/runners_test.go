@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/decision"
 )
 
 func TestRunnersRequest(t *testing.T) {

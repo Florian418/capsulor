@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"capsulor/internal/decision"
-	"capsulor/internal/proxmox"
+	"github.com/Florian418/capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/proxmox"
 )
 
 // ourRunner est un runner tel que Capsulor les crée.

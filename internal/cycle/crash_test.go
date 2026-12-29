@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"capsulor/internal/decision"
-	"capsulor/internal/forgejo"
-	"capsulor/internal/proxmox"
+	"github.com/Florian418/capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/forgejo"
+	"github.com/Florian418/capsulor/internal/proxmox"
 )
 
 // world simule Forgejo, Proxmox et des VM qui exécutent vraiment les jobs confiés. Il survit aux

@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"capsulor/internal/decision"
-	"capsulor/internal/forgejo"
+	"github.com/Florian418/capsulor/internal/decision"
+	"github.com/Florian418/capsulor/internal/forgejo"
 )
 
 var start = time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
