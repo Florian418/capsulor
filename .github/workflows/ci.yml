@@ -41,6 +41,9 @@ jobs:
       - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
         with:
           version: 2026.12.19
+          # The tool of this task is installed later: save the cache at the end.
+          cache_key_prefix: mutation
+          cache_save_post: true
       - run: mise run mutation
 
   vulnerabilities:
@@ -54,6 +57,9 @@ jobs:
       - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
         with:
           version: 2026.12.19
+          # The tool of this task is installed later: save the cache at the end.
+          cache_key_prefix: vulnerabilities
+          cache_save_post: true
       - run: mise run vulnerabilities
 
   release:
