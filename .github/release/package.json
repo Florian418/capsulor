@@ -1,0 +1,9 @@
+{
+  "name": "capsulor-release",
+  "private": true,
+  "description": "Tools that publish Capsulor's releases",
+  "devDependencies": {
+    "conventional-changelog-conventionalcommits": "10.4.3",
+    "semantic-release": "26.0.3"
+  }
+}

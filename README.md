@@ -46,13 +46,21 @@ The rules, the failure cases and the rejected options are in [docs/SPEC.md](docs
 - Forgejo 15.0 or later, and an organization whose jobs Capsulor will handle
 - Forgejo Runner 12.8 or later, inside the VMs
 - One Proxmox VE node
-- Go 1.26.2 or later to build
+- Go 1.26.2 or later, only to build it yourself
 
 Tested with Forgejo 15.0, Forgejo Runner 13.3.0 and Proxmox VE 9.3.1.
 
 ## Setup
 
-### 1. Build
+### 1. Get the binary
+
+Download `capsulor-linux-amd64` and `SHA256SUMS` from the [latest release](https://github.com/Florian418/capsulor/releases/latest), then check the file:
+
+```sh
+sha256sum -c SHA256SUMS
+```
+
+Or build it yourself:
 
 ```sh
 go build -o capsulor ./cmd/capsulor
@@ -183,6 +191,16 @@ Also tried on real VMs: a killed Capsulor, a restart during a job, Forgejo stopp
 ## Development
 
 I built Capsulor, assisted by Claude Code, and I run it for my own CI. AI-written tests can pass without proving much, so I check those of the decision logic with mutation testing ([Gremlins](https://github.com/go-gremlins/gremlins)).
+
+[mise](https://mise.jdx.dev) installs the tools and runs the same tasks on a workstation and in CI:
+
+```sh
+mise trust
+mise run hook   # once per clone: scan for secrets and test before each push
+mise run test
+```
+
+Versions are computed from the commit messages ([Conventional Commits](https://www.conventionalcommits.org)): `fix:` gives a patch, `feat:` a minor and `feat!:` a major version. A push to `main` that calls for one publishes a release.
 
 ## License
 
